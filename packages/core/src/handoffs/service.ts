@@ -14,6 +14,7 @@ import {
   type Tx,
 } from "@cergo/db";
 import { alias } from "@cergo/db";
+import { upsertContact } from "../contacts/service";
 import { audit } from "../audit";
 import { AppError } from "../errors";
 import { enqueue } from "../queue/queue";
@@ -32,6 +33,7 @@ const listSelect = {
   urgency: handoffs.urgency,
   status: handoffs.status,
   callId: handoffs.callId,
+  contactId: handoffs.contactId,
   notifiedAt: handoffs.notifiedAt,
   assignedId: assignee.id,
   assignedName: assignee.name,
@@ -48,6 +50,7 @@ type ListRow = {
   urgency: HandoffUrgency;
   status: HandoffStatus;
   callId: string | null;
+  contactId: string | null;
   notifiedAt: Date | null;
   assignedId: string | null;
   assignedName: string | null;
@@ -64,6 +67,7 @@ const toItem = (r: ListRow): HandoffListItem => ({
   urgency: r.urgency,
   status: r.status,
   callId: r.callId,
+  contactId: r.contactId,
   notifiedAt: r.notifiedAt?.toISOString() ?? null,
   assignedTo: r.assignedId ? { id: r.assignedId, name: r.assignedName || r.assignedEmail || "" } : null,
 });
@@ -191,10 +195,12 @@ export async function createHandoffFromAgent(
     urgency: HandoffUrgency;
   },
 ): Promise<{ id: string }> {
+  const contactId = await upsertContact(tx, hotelId, { phone: input.guestPhone, name: input.guestName });
   const [row] = await tx
     .insert(handoffs)
     .values({
       hotelId,
+      contactId,
       conversationId: input.conversationId ?? null,
       guestName: input.guestName ?? null,
       guestPhone: input.guestPhone ?? null,
@@ -228,5 +234,16 @@ export async function listHandoffsForCall(tx: DbOrTx, hotelId: string, callId: s
     .leftJoin(assignee, eq(assignee.id, handoffs.assignedTo))
     .where(and(eq(handoffs.hotelId, hotelId), eq(handoffs.callId, callId)))
     .orderBy(desc(handoffs.createdAt));
+  return rows.map(toItem);
+}
+
+export async function listHandoffsForContact(tx: DbOrTx, hotelId: string, contactId: string, limit = 100): Promise<HandoffListItem[]> {
+  const rows = await tx
+    .select(listSelect)
+    .from(handoffs)
+    .leftJoin(assignee, eq(assignee.id, handoffs.assignedTo))
+    .where(and(eq(handoffs.hotelId, hotelId), eq(handoffs.contactId, contactId)))
+    .orderBy(desc(handoffs.createdAt))
+    .limit(limit);
   return rows.map(toItem);
 }

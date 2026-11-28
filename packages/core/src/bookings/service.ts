@@ -1,6 +1,7 @@
 import type { AgentConfig, BookingListItem, BookingStatus, Paginated, Room } from "@cergo/contracts";
 import { and, bookings, desc, eq, gte, inArray, lt, lte, or, organizations, type DbOrTx, type Tx } from "@cergo/db";
 import { audit } from "../audit";
+import { upsertContact } from "../contacts/service";
 import { AppError } from "../errors";
 import { addDays, daysBetween, localDay } from "../hours";
 import { decodeCursor, encodeCursor } from "../pagination";
@@ -25,6 +26,7 @@ export const toBookingItem = (r: BookingRow): BookingListItem => ({
   roomType: r.roomType,
   totalUsd: r.totalUsd === null ? null : Number(r.totalUsd),
   callId: r.callId,
+  contactId: r.contactId,
   notes: r.notes,
   pmsId: r.pmsId,
 });
@@ -137,10 +139,12 @@ export async function createBookingFromAgent(
     notes?: string;
   },
 ): Promise<{ id: string }> {
+  const contactId = await upsertContact(tx, hotelId, { phone: input.guestPhone, name: input.guestName, email: input.guestEmail });
   const [row] = await tx
     .insert(bookings)
     .values({
       hotelId,
+      contactId,
       kind: "booking",
       status: "pending",
       conversationId: input.conversationId ?? null,

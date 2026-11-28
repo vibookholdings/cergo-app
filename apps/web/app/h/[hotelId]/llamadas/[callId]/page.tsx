@@ -1,12 +1,12 @@
 "use client";
 
 import { bookingStatusLabels, handoffStatusLabels, outcomeLabels, reasonLabels, type CallDetail } from "@cergo/contracts";
-import { Bot, CalendarCheck, BellRing, UserRound, Wrench } from "lucide-react";
+import { BookUser, Bot, CalendarCheck, BellRing, UserRound, Wrench } from "lucide-react";
 import Link from "next/link";
 import { use } from "react";
 import { BackLink } from "@/components/list";
 import { useHotel, useMe } from "@/components/shell";
-import { Alert, Card, CardHeader, KeyValue, Loading, PageHeader, Pill } from "@/components/ui";
+import { Alert, ButtonLink, Card, CardHeader, KeyValue, Loading, PageHeader, Pill } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { formatDateTime, formatDay, formatDuration, formatUsd } from "@/lib/format";
 import { bookingTone, handoffTone, outcomeTone } from "@/lib/labels";
@@ -31,7 +31,12 @@ export default function CallDetailPage({ params }: { params: Promise<{ callId: s
             eyebrow={formatDateTime(call.startedAt, hotel.timezone)}
             title={call.callerNumber ?? "Número oculto"}
             actions={
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {call.contactId && hotel.can("contacts:view") && (
+                  <ButtonLink href={`${hotel.base}/contactos/${call.contactId}`} variant="ghost" size="sm" className="mr-1.5">
+                    <BookUser className="size-4" aria-hidden /> Ver ficha
+                  </ButtonLink>
+                )}
                 {call.isTest && <Pill tone="soft">Prueba</Pill>}
                 {call.afterHours && <Pill tone="brand">Fuera de horario</Pill>}
                 <Pill tone={outcomeTone(call.outcome)}>{outcomeLabels[call.outcome]}</Pill>

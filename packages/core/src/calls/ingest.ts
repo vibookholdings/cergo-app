@@ -15,6 +15,7 @@ import {
   withTenant,
   type Tx,
 } from "@cergo/db";
+import { upsertContact } from "../contacts/service";
 import type { Deps } from "../deps";
 import { isWithinSchedule, localDay } from "../hours";
 import { enqueue } from "../queue/queue";
@@ -185,9 +186,12 @@ async function ingestTranscript(deps: Deps, agent: AgentRow, data: WebhookData, 
     const schedule = (hotel.settings?.receptionHours ?? null) as WeeklySchedule | null;
     const afterHours = schedule ? !isWithinSchedule(startedAt, schedule, hotel.timezone) : false;
     const costUsd = ((durationSecs / 60) * deps.config.costPerMinuteUsd).toFixed(4);
+    // Las pruebas desde el panel no crean fichas en el CRM.
+    const contactId = isTest ? null : await upsertContact(tx, hotel.id, { phone: callerNumber(data), seenAt: startedAt });
     const values = {
       hotelId: hotel.id,
       agentId: agent.id,
+      contactId,
       conversationId: data.conversation_id,
       status: status as "completed" | "failed",
       callerNumber: callerNumber(data),
@@ -223,6 +227,17 @@ async function ingestTranscript(deps: Deps, agent: AgentRow, data: WebhookData, 
       .update(bookings)
       .set({ callId: call.id })
       .where(and(eq(bookings.conversationId, data.conversation_id), isNull(bookings.callId)));
+    if (contactId) {
+      // Si el huésped no dejó teléfono al reservar o pedir ayuda, queda en la ficha de quien llamó.
+      await tx
+        .update(handoffs)
+        .set({ contactId })
+        .where(and(eq(handoffs.conversationId, data.conversation_id), isNull(handoffs.contactId)));
+      await tx
+        .update(bookings)
+        .set({ contactId })
+        .where(and(eq(bookings.conversationId, data.conversation_id), isNull(bookings.contactId)));
+    }
 
     const day = localDay(startedAt, hotel.timezone);
     await recomputeDailyStats(tx, hotel.id, day, hotel.timezone);
@@ -276,18 +291,21 @@ async function ingestFailure(deps: Deps, agent: AgentRow, data: WebhookData, rec
   await withTenant(deps.db, agent.hotelId, async (tx) => {
     const hotel = await loadHotel(tx, agent.hotelId);
     const startedAt = data.metadata?.start_time_unix_secs ? new Date(data.metadata.start_time_unix_secs * 1000) : receivedAt;
+    const isTest = isTestCall(data, agent);
+    const contactId = isTest ? null : await upsertContact(tx, hotel.id, { phone: callerNumber(data), seenAt: startedAt });
     await tx
       .insert(calls)
       .values({
         hotelId: hotel.id,
         agentId: agent.id,
+        contactId,
         conversationId: data.conversation_id,
         status: "failed",
         outcome: "failed",
         callerNumber: callerNumber(data),
         startedAt,
         summary: "La llamada no se pudo iniciar.",
-        isTest: isTestCall(data, agent),
+        isTest,
       })
       .onConflictDoNothing();
     await recomputeDailyStats(tx, hotel.id, localDay(startedAt, hotel.timezone), hotel.timezone);

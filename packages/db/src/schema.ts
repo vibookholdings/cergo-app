@@ -288,6 +288,38 @@ export const agentConfigVersions = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// Contactos (CRM): una ficha por huésped, identificada por su teléfono
+// ---------------------------------------------------------------------------
+
+export const contacts = pgTable(
+  "contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    /** Teléfono en formato internacional (+5491122334455), como se muestra. */
+    phone: text("phone"),
+    /**
+     * Clave para unir canales: el mismo número llega distinto por teléfono y por WhatsApp
+     * (en Argentina WhatsApp agrega un 9 después del 54). Ver `phoneKey()` en core.
+     */
+    phoneKey: text("phone_key"),
+    name: text("name"),
+    email: text("email"),
+    notes: text("notes"),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("contacts_hotel_phone_key").on(t.hotelId, t.phoneKey),
+    index("contacts_hotel_last_seen_idx").on(t.hotelId, t.lastSeenAt.desc()),
+  ],
+);
+
+// ---------------------------------------------------------------------------
 // Llamadas
 // ---------------------------------------------------------------------------
 
@@ -299,6 +331,7 @@ export const calls = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
+    contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
     conversationId: text("conversation_id").notNull(),
     status: callStatus("status").notNull().default("completed"),
     callerNumber: text("caller_number"),
@@ -321,6 +354,7 @@ export const calls = pgTable(
   (t) => [
     uniqueIndex("calls_conversation_key").on(t.conversationId),
     index("calls_hotel_started_idx").on(t.hotelId, t.startedAt.desc()),
+    index("calls_contact_idx").on(t.contactId),
   ],
 );
 
@@ -358,6 +392,7 @@ export const handoffs = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     callId: uuid("call_id").references(() => calls.id, { onDelete: "set null" }),
+    contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
     conversationId: text("conversation_id"),
     guestName: text("guest_name"),
     guestPhone: text("guest_phone"),
@@ -375,6 +410,7 @@ export const handoffs = pgTable(
   (t) => [
     index("handoffs_hotel_status_idx").on(t.hotelId, t.status, t.createdAt.desc()),
     index("handoffs_conversation_idx").on(t.conversationId),
+    index("handoffs_contact_idx").on(t.contactId),
   ],
 );
 
@@ -407,6 +443,7 @@ export const bookings = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     callId: uuid("call_id").references(() => calls.id, { onDelete: "set null" }),
+    contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
     conversationId: text("conversation_id"),
     kind: bookingKind("kind").notNull(),
     status: bookingStatus("status").notNull(),
@@ -429,6 +466,7 @@ export const bookings = pgTable(
   (t) => [
     index("bookings_hotel_created_idx").on(t.hotelId, t.createdAt.desc()),
     index("bookings_conversation_idx").on(t.conversationId),
+    index("bookings_contact_idx").on(t.contactId),
   ],
 );
 

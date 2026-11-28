@@ -4,6 +4,7 @@ import type { HotelContext, Me, Permission } from "@cergo/contracts";
 import {
   AudioLines,
   BellRing,
+  BookUser,
   CalendarCheck,
   ChevronDown,
   Eye,
@@ -130,6 +131,7 @@ const nav: { href: string; label: string; icon: typeof PhoneCall; perm: Permissi
   { href: "/llamadas", label: "Llamadas", icon: PhoneCall, perm: "calls:view" },
   { href: "/pendientes", label: "Pendientes", icon: BellRing, perm: "handoffs:view" },
   { href: "/reservas", label: "Reservas", icon: CalendarCheck, perm: "bookings:view" },
+  { href: "/contactos", label: "Contactos", icon: BookUser, perm: "contacts:view" },
   { href: "/agente", label: "Agente", icon: AudioLines, perm: "agent:view" },
   { href: "/equipo", label: "Equipo", icon: Users, perm: "team:manage" },
   { href: "/ajustes", label: "Ajustes", icon: Settings, perm: "hotel:settings" },

@@ -7,6 +7,7 @@
  * enlace mágico), SEED_OWNER_EMAIL, SEED_RECEPTION_EMAIL, SEED_STAFF_EMAIL, SEED_ELEVENLABS_AGENT_ID.
  */
 import {
+  backfillContacts,
   addDays,
   casaDelLagoConfig,
   compileAgent,
@@ -274,8 +275,10 @@ async function main() {
           );
           const language = pick(r, [["es", 85], ["en", 10], ["pt", 5]]);
           const script = scripts[reason][Math.floor(r() * scripts[reason].length)]!;
-          const guestName = names[Math.floor(r() * names.length)]!;
-          const phone = `+54 9 11 ${String(1000 + Math.floor(r() * 8999))}-${String(1000 + Math.floor(r() * 8999))}`;
+          // Cada nombre tiene su teléfono fijo, así el CRM muestra huéspedes que vuelven a llamar.
+          const guestIdx = Math.floor(r() * names.length * 6);
+          const guestName = names[guestIdx % names.length]!;
+          const phone = `+54 9 11 ${String(2000 + ((guestIdx * 173) % 7000))}-${String(3000 + ((guestIdx * 291) % 6000))}`;
           const durationSecs = 40 + Math.floor(r() * 300);
           const conversationId = `demo_${day.replaceAll("-", "")}_${i}`;
           const [call] = await tx
@@ -354,7 +357,8 @@ async function main() {
       }
       return hotelId;
     });
-    log.info({ hotelId, conPassword: Boolean(password) }, "Demo de Casa del Lago creada");
+    const linked = await backfillContacts(db);
+    log.info({ hotelId, conPassword: Boolean(password), contactos: linked }, "Demo de Casa del Lago creada");
   } finally {
     await close();
   }

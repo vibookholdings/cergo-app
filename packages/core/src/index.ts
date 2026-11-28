@@ -22,6 +22,7 @@ export * from "./calls/queries";
 export * from "./stats/service";
 export * from "./handoffs/service";
 export * from "./bookings/service";
+export * from "./contacts/service";
 export * from "./tools/service";
 export * from "./notifications/templates";
 export * from "./notifications/service";

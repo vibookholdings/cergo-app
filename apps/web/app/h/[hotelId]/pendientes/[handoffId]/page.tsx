@@ -1,7 +1,7 @@
 "use client";
 
 import { handoffStatusLabels, urgencyLabels, type HandoffDetail } from "@cergo/contracts";
-import { CheckCircle2, Hand, Phone, PhoneCall, RotateCcw, UserMinus } from "lucide-react";
+import { BookUser, CheckCircle2, Hand, Phone, PhoneCall, RotateCcw, UserMinus } from "lucide-react";
 import Link from "next/link";
 import { use, useState, type FormEvent } from "react";
 import { BackLink } from "@/components/list";
@@ -79,6 +79,11 @@ export default function HandoffDetailPage({ params }: { params: Promise<{ handof
                     <a href={`tel:${h.guestPhone.replace(/[^+\d]/g, "")}`} className="inline-flex items-center gap-2 font-semibold text-brand hover:underline w-fit">
                       <Phone className="size-4" aria-hidden /> Llamar al {h.guestPhone}
                     </a>
+                  )}
+                  {h.contactId && hotel.can("contacts:view") && (
+                    <Link href={`${hotel.base}/contactos/${h.contactId}`} className="inline-flex items-center gap-2 font-semibold text-brand hover:underline w-fit">
+                      <BookUser className="size-4" aria-hidden /> Ver ficha del huésped
+                    </Link>
                   )}
                 </div>
               </Card>

@@ -3,6 +3,7 @@ import {
   bookingsQuery,
   callsQuery,
   commentInput,
+  contactsQuery,
   dashboardQuery,
   handoffsQuery,
   hotelSettingsInput,
@@ -11,6 +12,7 @@ import {
   restoreInput,
   saveDraftInput,
   updateBookingInput,
+  updateContactInput,
   updateHandoffInput,
   updateMemberInput,
   type BookingListItem,
@@ -26,6 +28,7 @@ import {
   getBooking,
   getCallAudio,
   getCallDetail,
+  getContact,
   getDashboard,
   getHandoff,
   getHotelSettings,
@@ -33,6 +36,7 @@ import {
   inviteMember,
   listBookings,
   listCalls,
+  listContacts,
   listHandoffs,
   listPendingInvites,
   listTeam,
@@ -45,6 +49,7 @@ import {
   revokeInvite,
   saveDraft,
   updateBooking,
+  updateContact,
   updateHandoff,
   updateHotelSettings,
   updateMember,
@@ -153,6 +158,21 @@ export const hotelRoutes = new Hono<AppEnv>()
     const id = idParam(c.req.param("id"));
     const input = await readJson(c, updateBookingInput);
     return c.json(await inHotel(c, (tx) => updateBooking(tx, c.get("hotel").id, id, input, actorOf(c))));
+  })
+
+  // CRM: contactos (una ficha por huésped con todo lo que pasó en cada canal)
+  .get("/contacts", need("contacts:view"), async (c) => {
+    const q = readQuery(c, contactsQuery);
+    return c.json(await inHotel(c, (tx) => listContacts(tx, c.get("hotel").id, q)));
+  })
+  .get("/contacts/:id", need("contacts:view"), async (c) => {
+    const id = idParam(c.req.param("id"));
+    return c.json(await inHotel(c, (tx) => getContact(tx, c.get("hotel").id, id)));
+  })
+  .patch("/contacts/:id", need("contacts:manage"), async (c) => {
+    const id = idParam(c.req.param("id"));
+    const input = await readJson(c, updateContactInput);
+    return c.json(await inHotel(c, (tx) => updateContact(tx, c.get("hotel").id, id, input, actorOf(c))));
   })
 
   // Configuración del agente (dos capas, borrador y publicación)

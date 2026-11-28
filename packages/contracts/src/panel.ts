@@ -88,6 +88,30 @@ export const updateBookingInput = z.object({
   pmsId: z.string().max(120).nullable().optional(),
 });
 
+export const contactsQuery = z.object({
+  q: z.string().trim().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.string().max(200).optional(),
+});
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((v) => v || null)
+    .nullable()
+    .optional();
+export const updateContactInput = z.object({
+  name: optionalText(120),
+  email: z
+    .union([z.literal(""), z.string().trim().email().max(200)])
+    .transform((v) => v || null)
+    .nullable()
+    .optional(),
+  notes: optionalText(4000),
+});
+export type UpdateContactInput = z.infer<typeof updateContactInput>;
+
 export const dashboardQuery = z.object({
   range: z.enum(["today", "7d", "30d", "month"]).default("7d"),
 });
@@ -185,6 +209,7 @@ export type HandoffListItem = {
   status: HandoffStatus;
   assignedTo: { id: string; name: string } | null;
   callId: string | null;
+  contactId: string | null;
   notifiedAt: string | null;
 };
 
@@ -210,6 +235,7 @@ export type BookingListItem = {
   roomType: string | null;
   totalUsd: number | null;
   callId: string | null;
+  contactId: string | null;
   notes: string | null;
   pmsId: string | null;
 };
@@ -227,6 +253,30 @@ export type CallListItem = {
   afterHours: boolean;
   isTest: boolean;
   status: "completed" | "failed";
+  contactId: string | null;
+};
+
+export type ContactListItem = {
+  id: string;
+  name: string | null;
+  phone: string | null;
+  email: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  calls: number;
+  bookings: number;
+  openHandoffs: number;
+};
+
+/** Un hecho en la historia del huésped, de cualquier canal. Ordenados del más nuevo al más viejo. */
+export type ContactActivity =
+  | { type: "call"; at: string; call: CallListItem }
+  | { type: "booking"; at: string; booking: BookingListItem }
+  | { type: "handoff"; at: string; handoff: HandoffListItem };
+
+export type ContactDetail = ContactListItem & {
+  notes: string | null;
+  activity: ContactActivity[];
 };
 
 export type CallDetail = CallListItem & {
