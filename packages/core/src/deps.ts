@@ -4,6 +4,7 @@ import type {
   ObjectStorage,
   PmsAdapter,
   VoiceAgentProvider,
+  WhatsappCloudApi,
   WhatsappSender,
 } from "@cergo/integrations";
 import type { AiReviewer } from "./agent/review";
@@ -19,6 +20,19 @@ export type AppConfig = {
   requireStaffMfa: boolean;
   /** Costo estimado por minuto de llamada (USD), para el panel interno. */
   costPerMinuteUsd: number;
+  /**
+   * App de Meta de CERGO para la WhatsApp Cloud API (Tech Provider). null = WhatsApp sin
+   * configurar: el panel no ofrece conectar el número y el webhook responde 503.
+   */
+  whatsapp: {
+    appId: string;
+    appSecret: string;
+    /** Token que Meta manda al verificar el webhook (lo elegimos nosotros). */
+    verifyToken: string;
+    /** Configuración de Embedded Signup creada en el panel de Meta (con coexistencia). */
+    configId: string;
+    graphVersion: string;
+  } | null;
 };
 
 /** Todo lo que la lógica de negocio necesita del mundo exterior. Se arma una vez por proceso. */
@@ -27,7 +41,10 @@ export type Deps = {
   log: Logger;
   config: AppConfig;
   mailer: Mailer;
+  /** Avisos internos por WhatsApp (Twilio). */
   whatsapp: WhatsappSender;
+  /** WhatsApp Cloud API de Meta: el número de cada hotel. */
+  whatsappCloud: WhatsappCloudApi;
   voice: VoiceAgentProvider;
   storage: ObjectStorage;
   pms: PmsAdapter;

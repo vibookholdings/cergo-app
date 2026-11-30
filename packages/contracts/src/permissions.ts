@@ -10,6 +10,8 @@ export const permissions = [
   "bookings:export",
   "contacts:view",
   "contacts:manage",
+  "inbox:view",
+  "inbox:reply",
   "agent:view",
   "agent:draft",
   "agent:publish",
@@ -30,6 +32,8 @@ const matrix: Record<Role, readonly Permission[]> = {
     "bookings:manage",
     "contacts:view",
     "contacts:manage",
+    "inbox:view",
+    "inbox:reply",
     "agent:view",
   ],
   sales: [
@@ -40,6 +44,8 @@ const matrix: Record<Role, readonly Permission[]> = {
     "bookings:export",
     "contacts:view",
     "contacts:manage",
+    "inbox:view",
+    "inbox:reply",
   ],
   readonly: ["dashboard:view"],
 };

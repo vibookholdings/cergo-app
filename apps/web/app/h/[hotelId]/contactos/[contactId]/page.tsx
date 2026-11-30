@@ -1,7 +1,7 @@
 "use client";
 
 import { bookingStatusLabels, handoffStatusLabels, outcomeLabels, reasonLabels, type ContactActivity, type ContactDetail } from "@cergo/contracts";
-import { BellRing, CalendarCheck, Mail, Phone, PhoneCall } from "lucide-react";
+import { BellRing, CalendarCheck, Mail, MessageCircle, Phone, PhoneCall } from "lucide-react";
 import Link from "next/link";
 import { use, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { BackLink } from "@/components/list";
@@ -132,7 +132,8 @@ export default function ContactDetailPage({ params }: { params: Promise<{ contac
   );
 }
 
-const activityId = (a: ContactActivity) => (a.type === "call" ? a.call.id : a.type === "booking" ? a.booking.id : a.handoff.id);
+const activityId = (a: ContactActivity) =>
+  a.type === "call" ? a.call.id : a.type === "booking" ? a.booking.id : a.type === "handoff" ? a.handoff.id : a.conversation.id;
 
 function ActivityRow({ a, base, timezone }: { a: ContactActivity; base: string; timezone: string }) {
   const hotel = useHotel();
@@ -155,6 +156,13 @@ function ActivityRow({ a, base, timezone }: { a: ContactActivity; base: string; 
     detail = `${formatDay(b.checkIn)} al ${formatDay(b.checkOut)} · ${formatUsd(b.totalUsd)}`;
     pill = <Pill tone={bookingTone(b.status)}>{bookingStatusLabels[b.status]}</Pill>;
     href = hotel.can("bookings:view") ? `${base}/reservas/${b.id}` : null;
+  } else if (a.type === "conversation") {
+    const v = a.conversation;
+    icon = <MessageCircle className="size-4" aria-hidden />;
+    title = "Chat de WhatsApp";
+    detail = v.lastPreview;
+    pill = v.unread > 0 ? <Pill tone="brand">{v.unread} sin leer</Pill> : v.mode === "human" ? <Pill tone="warn">Con persona</Pill> : null;
+    href = hotel.can("inbox:view") ? `${base}/chats?c=${v.id}` : null;
   } else {
     const h = a.handoff;
     icon = <BellRing className="size-4" aria-hidden />;

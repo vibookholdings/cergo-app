@@ -10,6 +10,7 @@ import {
   Eye,
   LayoutDashboard,
   LogOut,
+  MessageCircle,
   Menu,
   PhoneCall,
   Settings,
@@ -129,6 +130,7 @@ export function TopBar({ children }: { children?: ReactNode }) {
 const nav: { href: string; label: string; icon: typeof PhoneCall; perm: Permission }[] = [
   { href: "", label: "Inicio", icon: LayoutDashboard, perm: "dashboard:view" },
   { href: "/llamadas", label: "Llamadas", icon: PhoneCall, perm: "calls:view" },
+  { href: "/chats", label: "Chats", icon: MessageCircle, perm: "inbox:view" },
   { href: "/pendientes", label: "Pendientes", icon: BellRing, perm: "handoffs:view" },
   { href: "/reservas", label: "Reservas", icon: CalendarCheck, perm: "bookings:view" },
   { href: "/contactos", label: "Contactos", icon: BookUser, perm: "contacts:view" },

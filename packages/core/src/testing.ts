@@ -10,6 +10,7 @@ import {
   DisabledVoiceAgentProvider,
   LocalStorage,
   MemoryMailer,
+  MemoryWhatsappCloud,
   MemoryWhatsappSender,
   NoPmsAdapter,
   type PmsAdapter,
@@ -29,6 +30,7 @@ export function testDatabaseUrl(): string {
 export type TestDeps = Deps & {
   mailer: MemoryMailer;
   whatsapp: MemoryWhatsappSender;
+  whatsappCloud: MemoryWhatsappCloud;
   close: () => Promise<void>;
 };
 
@@ -38,6 +40,7 @@ export const testConfig: AppConfig = {
   authSecret: "test-secret-que-no-se-usa-en-produccion",
   requireStaffMfa: false,
   costPerMinuteUsd: 0.1,
+  whatsapp: { appId: "123", appSecret: "secreto-de-la-app-de-meta", verifyToken: "verificar-cergo", configId: "456", graphVersion: "v23.0" },
 };
 
 export function createTestDeps(overrides: { voice?: VoiceAgentProvider; pms?: PmsAdapter; config?: Partial<AppConfig> } = {}): TestDeps {
@@ -48,6 +51,7 @@ export function createTestDeps(overrides: { voice?: VoiceAgentProvider; pms?: Pm
     config: { ...testConfig, ...overrides.config },
     mailer: new MemoryMailer(),
     whatsapp: new MemoryWhatsappSender(),
+    whatsappCloud: new MemoryWhatsappCloud(true),
     voice: overrides.voice ?? new DisabledVoiceAgentProvider(true),
     storage: new LocalStorage(mkdtempSync(path.join(tmpdir(), "cergo-test-storage-"))),
     pms: overrides.pms ?? new NoPmsAdapter(),

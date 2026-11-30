@@ -83,6 +83,12 @@ export const bookingStatus = pgEnum("booking_status", [
   "lost",
   "cancelled",
 ]);
+export const waAccountStatus = pgEnum("wa_account_status", ["connected", "disconnected", "error"]);
+export const conversationStatus = pgEnum("conversation_status", ["open", "closed"]);
+export const conversationMode = pgEnum("conversation_mode", ["bot", "human"]);
+export const messageDirection = pgEnum("message_direction", ["in", "out"]);
+export const messageAuthor = pgEnum("message_author", ["guest", "agent", "staff", "hotel_app", "system"]);
+export const messageStatus = pgEnum("message_status", ["received", "queued", "sent", "delivered", "read", "failed"]);
 export const jobStatus = pgEnum("job_status", ["queued", "running", "done", "failed"]);
 
 // ---------------------------------------------------------------------------
@@ -316,6 +322,100 @@ export const contacts = pgTable(
   (t) => [
     uniqueIndex("contacts_hotel_phone_key").on(t.hotelId, t.phoneKey),
     index("contacts_hotel_last_seen_idx").on(t.hotelId, t.lastSeenAt.desc()),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// WhatsApp: número del hotel, conversaciones y mensajes
+// ---------------------------------------------------------------------------
+
+/** El número de WhatsApp del hotel conectado por Embedded Signup (uno por hotel). */
+export const whatsappAccounts = pgTable(
+  "whatsapp_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    wabaId: text("waba_id").notNull(),
+    phoneNumberId: text("phone_number_id").notNull(),
+    displayPhone: text("display_phone").notNull(),
+    verifiedName: text("verified_name"),
+    /** Sigue usando la app WhatsApp Business en el celular a la vez (coexistencia). */
+    coexistence: boolean("coexistence").notNull().default(true),
+    /** Token del negocio del hotel, cifrado con AUTH_SECRET. */
+    accessTokenEnc: text("access_token_enc").notNull(),
+    status: waAccountStatus("status").notNull().default("connected"),
+    lastError: text("last_error"),
+    connectedBy: uuid("connected_by").references(() => users.id, { onDelete: "set null" }),
+    connectedAt: timestamp("connected_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("whatsapp_accounts_hotel_key").on(t.hotelId), uniqueIndex("whatsapp_accounts_phone_key").on(t.phoneNumberId)],
+);
+
+/** Una conversación por huésped y canal. `mode` dice si contesta el agente o una persona. */
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    channel: text("channel").notNull().default("whatsapp"),
+    status: conversationStatus("status").notNull().default("open"),
+    mode: conversationMode("mode").notNull().default("bot"),
+    /** Mientras sea futuro, el agente no contesta (alguien del hotel tomó el chat). */
+    botPausedUntil: timestamp("bot_paused_until", { withTimezone: true }),
+    assignedTo: uuid("assigned_to").references(() => users.id, { onDelete: "set null" }),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Último mensaje del huésped: abre la ventana de 24 h en la que se puede escribir texto libre. */
+    lastInboundAt: timestamp("last_inbound_at", { withTimezone: true }),
+    lastPreview: text("last_preview"),
+    unread: integer("unread").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("conversations_contact_channel_key").on(t.hotelId, t.contactId, t.channel),
+    index("conversations_hotel_last_idx").on(t.hotelId, t.lastMessageAt.desc()),
+  ],
+);
+
+export type MessageMedia = { id?: string; mimeType?: string; caption?: string; filename?: string; latitude?: number; longitude?: number };
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    direction: messageDirection("direction").notNull(),
+    author: messageAuthor("author").notNull(),
+    authorUserId: uuid("author_user_id").references(() => users.id, { onDelete: "set null" }),
+    /** Id de Meta (wamid...). Único: los webhooks repetidos no duplican mensajes. */
+    externalId: text("external_id"),
+    type: text("type").notNull().default("text"),
+    text: text("text"),
+    media: jsonb("media").$type<MessageMedia>(),
+    status: messageStatus("status").notNull(),
+    error: text("error"),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("messages_external_key").on(t.externalId),
+    index("messages_conversation_idx").on(t.conversationId, t.sentAt),
+    index("messages_text_search_idx").using("gin", sql`to_tsvector('simple', coalesce(${t.text}, ''))`),
   ],
 );
 

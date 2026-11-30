@@ -1,13 +1,16 @@
 import {
   fetchCallAudio,
+  markMessageFailed,
   localDay,
   markPublishFailed,
   notifyBooking,
   notifyHandoff,
   performPublish,
   processWebhookEvent,
+  processWhatsappEvent,
   recomputeDailyStats,
   runDailyMaintenance,
+  sendQueuedMessage,
   type ClaimedJob,
   type Deps,
   type QueueName,
@@ -38,12 +41,19 @@ export const handlers: Record<QueueName, Handler> = {
   "maintenance.daily": async (deps) => {
     await runDailyMaintenance(deps);
   },
+  "whatsapp.process": async (deps, job) => {
+    await processWhatsappEvent(deps, str(job, "eventId"));
+  },
+  "whatsapp.send": (deps, job) => sendQueuedMessage(deps, str(job, "messageId")),
 };
 
 /** Qué hacer cuando un trabajo agota sus reintentos. */
 export async function onDead(deps: Deps, job: ClaimedJob, error: string): Promise<void> {
   if (job.queue === "agent.publish" && typeof job.payload.versionId === "string") {
     await markPublishFailed(deps.db, job.payload.versionId, error);
+  }
+  if (job.queue === "whatsapp.send" && typeof job.payload.messageId === "string") {
+    await markMessageFailed(deps, job.payload.messageId, error);
   }
   deps.log.error({ jobId: job.id, queue: job.queue, hotelId: job.hotelId, error }, "Trabajo descartado tras agotar reintentos");
 }

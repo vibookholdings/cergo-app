@@ -5,7 +5,9 @@ import {
   ElevenLabsClient,
   LocalStorage,
   MemoryMailer,
+  MemoryWhatsappCloud,
   MemoryWhatsappSender,
+  MetaWhatsappCloud,
   NoPmsAdapter,
   ResendMailer,
   S3Storage,
@@ -38,6 +40,11 @@ export const envSchema = z.object({
   TWILIO_ACCOUNT_SID: z.string().optional(),
   TWILIO_AUTH_TOKEN: z.string().optional(),
   TWILIO_WHATSAPP_FROM: z.string().optional(),
+  META_APP_ID: z.string().optional(),
+  META_APP_SECRET: z.string().optional(),
+  META_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
+  META_EMBEDDED_SIGNUP_CONFIG_ID: z.string().optional(),
+  META_GRAPH_VERSION: z.string().default("v23.0"),
   S3_ENDPOINT: z.string().optional(),
   S3_REGION: z.string().default("auto"),
   S3_BUCKET: z.string().optional(),
@@ -78,6 +85,16 @@ export function createDepsFromEnv(
     authSecret: env.AUTH_SECRET ?? "solo-para-desarrollo-no-usar-en-produccion",
     requireStaffMfa: bool(env.NODE_ENV === "production").parse(env.REQUIRE_STAFF_MFA),
     costPerMinuteUsd: env.COST_PER_MINUTE_USD,
+    whatsapp:
+      env.META_APP_ID && env.META_APP_SECRET && env.META_WEBHOOK_VERIFY_TOKEN && env.META_EMBEDDED_SIGNUP_CONFIG_ID
+        ? {
+            appId: env.META_APP_ID,
+            appSecret: env.META_APP_SECRET,
+            verifyToken: env.META_WEBHOOK_VERIFY_TOKEN,
+            configId: env.META_EMBEDDED_SIGNUP_CONFIG_ID,
+            graphVersion: env.META_GRAPH_VERSION,
+          }
+        : null,
   };
   const warnLog = (msg: string, data: unknown) => log.info({ data }, msg);
   const storage =
@@ -102,6 +119,9 @@ export function createDepsFromEnv(
       env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_WHATSAPP_FROM
         ? new TwilioWhatsappSender(env.TWILIO_ACCOUNT_SID, env.TWILIO_AUTH_TOKEN, env.TWILIO_WHATSAPP_FROM)
         : new MemoryWhatsappSender(warnLog),
+    whatsappCloud: config.whatsapp
+      ? new MetaWhatsappCloud(config.whatsapp.appId, config.whatsapp.appSecret, config.whatsapp.graphVersion)
+      : new MemoryWhatsappCloud(false),
     voice: env.ELEVENLABS_API_KEY ? new ElevenLabsClient(env.ELEVENLABS_API_KEY) : new DisabledVoiceAgentProvider(),
     storage,
     pms: new NoPmsAdapter(),
@@ -110,6 +130,7 @@ export function createDepsFromEnv(
   const missing = [
     !env.ELEVENLABS_API_KEY && "ELEVENLABS_API_KEY",
     !env.RESEND_API_KEY && "RESEND_API_KEY (los mails solo van al log)",
+    !config.whatsapp && "META_* (WhatsApp de los hoteles desactivado)",
     storage.kind === "local" && "S3_* (las grabaciones van a disco local)",
   ].filter(Boolean);
   if (missing.length) log.warn({ missing }, "Integraciones sin configurar");

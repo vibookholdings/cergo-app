@@ -6,6 +6,7 @@ import { toCallItem } from "../calls/queries";
 import { AppError } from "../errors";
 import { listHandoffsForContact } from "../handoffs/service";
 import { decodeCursor, encodeCursor } from "../pagination";
+import { listConversationsForContact } from "../whatsapp/service";
 
 // ---------------------------------------------------------------------------
 // Teléfonos
@@ -212,11 +213,13 @@ export async function getContact(tx: DbOrTx, hotelId: string, id: string): Promi
   const callRows = await tx.select().from(calls).where(and(eq(calls.hotelId, hotelId), eq(calls.contactId, id))).orderBy(desc(calls.startedAt)).limit(100);
   const bookingRows = await tx.select().from(bookings).where(and(eq(bookings.hotelId, hotelId), eq(bookings.contactId, id))).orderBy(desc(bookings.createdAt)).limit(100);
   const handoffItems = await listHandoffsForContact(tx, hotelId, id, 100);
+  const convItems = await listConversationsForContact(tx, hotelId, id);
   const counts = await countsFor(tx, hotelId, [id]);
   const activity: ContactActivity[] = [
     ...callRows.map((r) => ({ type: "call" as const, at: r.startedAt.toISOString(), call: toCallItem(r) })),
     ...bookingRows.map((r) => ({ type: "booking" as const, at: r.createdAt.toISOString(), booking: toBookingItem(r) })),
     ...handoffItems.map((h) => ({ type: "handoff" as const, at: h.createdAt, handoff: h })),
+    ...convItems.map((c) => ({ type: "conversation" as const, at: c.lastMessageAt, conversation: c })),
   ].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
   return { ...toItem(row, counts.get(id)), notes: row.notes, activity };
 }
