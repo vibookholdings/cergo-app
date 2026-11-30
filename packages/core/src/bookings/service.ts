@@ -1,7 +1,7 @@
 import type { AgentConfig, BookingListItem, BookingStatus, Paginated, Room } from "@cergo/contracts";
 import { and, bookings, desc, eq, gte, inArray, lt, lte, or, organizations, type DbOrTx, type Tx } from "@cergo/db";
 import { audit } from "../audit";
-import { fillContact, upsertContact } from "../contacts/service";
+import { advanceStage, fillContact, upsertContact } from "../contacts/service";
 import { AppError } from "../errors";
 import { addDays, daysBetween, localDay } from "../hours";
 import { decodeCursor, encodeCursor } from "../pagination";
@@ -118,6 +118,7 @@ export async function createQuoteRecord(
     roomType: input.roomType,
     totalUsd: input.totalUsd === null ? null : input.totalUsd.toFixed(2),
   });
+  await advanceStage(tx, input.contactId, "quoted");
   const tz = await hotelTimezone(tx, hotelId);
   await recomputeDailyStats(tx, hotelId, localDay(new Date(), tz), tz);
 }
@@ -167,6 +168,7 @@ export async function createBookingFromAgent(
     })
     .returning({ id: bookings.id });
   if (!row) throw new AppError("internal", "No se pudo cargar la reserva");
+  await advanceStage(tx, contactId, "booked");
   await enqueue(tx, { queue: "notify.booking", hotelId, payload: { bookingId: row.id }, dedupeKey: `notify.booking:${row.id}` });
   const tz = await hotelTimezone(tx, hotelId);
   await recomputeDailyStats(tx, hotelId, localDay(new Date(), tz), tz);

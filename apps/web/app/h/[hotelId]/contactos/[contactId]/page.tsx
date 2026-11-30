@@ -1,15 +1,26 @@
 "use client";
 
-import { bookingStatusLabels, handoffStatusLabels, outcomeLabels, reasonLabels, type ContactActivity, type ContactDetail } from "@cergo/contracts";
-import { BellRing, CalendarCheck, Mail, MessageCircle, Phone, PhoneCall } from "lucide-react";
+import {
+  bookingStatusLabels,
+  handoffStatusLabels,
+  leadStageLabels,
+  leadStages,
+  outcomeLabels,
+  reasonLabels,
+  type ContactActivity,
+  type ContactDetail,
+  type ContactsMeta,
+  type LeadStage,
+} from "@cergo/contracts";
+import { BellRing, CalendarCheck, Mail, MessageCircle, Phone, PhoneCall, X } from "lucide-react";
 import Link from "next/link";
 import { use, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { BackLink } from "@/components/list";
 import { useHotel } from "@/components/shell";
-import { Alert, Button, Card, CardHeader, Field, Input, KeyValue, Loading, PageHeader, Pill, Textarea } from "@/components/ui";
+import { Alert, Button, Card, CardHeader, Field, Input, KeyValue, Loading, PageHeader, Pill, Select, Textarea } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { formatDateTime, formatDay, formatDuration, formatRelative, formatUsd } from "@/lib/format";
-import { bookingTone, handoffTone, outcomeTone } from "@/lib/labels";
+import { bookingTone, handoffTone, outcomeTone, stageTone } from "@/lib/labels";
 import { useApi } from "@/lib/use-api";
 
 type Form = { name: string; email: string; notes: string };
@@ -63,6 +74,7 @@ export default function ContactDetailPage({ params }: { params: Promise<{ contac
             title={c.name ?? c.phone ?? "Sin nombre"}
             actions={
               <div className="flex flex-wrap gap-1.5">
+                <Pill tone={stageTone[c.stage]}>{leadStageLabels[c.stage]}</Pill>
                 {c.openHandoffs > 0 && <Pill tone="warn">{c.openHandoffs === 1 ? "1 pendiente" : `${c.openHandoffs} pendientes`}</Pill>}
                 {c.bookings > 0 && <Pill tone="lime">{c.bookings === 1 ? "1 reserva" : `${c.bookings} reservas`}</Pill>}
               </div>
@@ -107,6 +119,7 @@ export default function ContactDetailPage({ params }: { params: Promise<{ contac
                   </div>
                 )}
               </Card>
+              <FollowUp contact={c} path={path} canManage={canManage} onSaved={mutate} />
               <Card>
                 <CardHeader title="Ficha" description="Lo que cargues acá no lo pisa el agente." />
                 {form && (
@@ -200,5 +213,105 @@ function ActivityRow({ a, base, timezone }: { a: ContactActivity; base: string; 
         <div className="px-5 py-4">{body}</div>
       )}
     </li>
+  );
+}
+
+/** Etapa, responsable y etiquetas: se guardan apenas se cambian. */
+function FollowUp({ contact: c, path, canManage, onSaved }: { contact: ContactDetail; path: string; canManage: boolean; onSaved: (c: ContactDetail) => void }) {
+  const hotel = useHotel();
+  const { data: meta } = useApi<ContactsMeta>(`/h/${hotel.id}/contacts/meta`);
+  const [newTag, setNewTag] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function patch(body: { stage?: LeadStage; assignedTo?: string | null; tags?: string[] }) {
+    setBusy(true);
+    setError(null);
+    try {
+      onSaved(await api<ContactDetail>(path, { method: "PATCH", body }));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function addTag(e: FormEvent) {
+    e.preventDefault();
+    const t = newTag.trim().toLowerCase().replace(/^#/, "");
+    if (!t || c.tags.includes(t)) return setNewTag("");
+    setNewTag("");
+    void patch({ tags: [...c.tags, t] });
+  }
+
+  return (
+    <Card>
+      <CardHeader title="Seguimiento" description="La etapa avanza sola cuando cotiza o reserva. Podés cambiarla a mano." />
+      <div className="p-5 flex flex-col gap-4">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Etapa">
+            {(id) => (
+              <Select id={id} value={c.stage} disabled={!canManage || busy} onChange={(e) => void patch({ stage: e.target.value as LeadStage })}>
+                {leadStages.map((s) => (
+                  <option key={s} value={s}>{leadStageLabels[s]}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label="A cargo de">
+            {(id) => (
+              <Select id={id} value={c.assignedTo?.id ?? ""} disabled={!canManage || busy} onChange={(e) => void patch({ assignedTo: e.target.value || null })}>
+                <option value="">Nadie</option>
+                {c.assignedTo && !meta?.assignees.some((a) => a.id === c.assignedTo!.id) && <option value={c.assignedTo.id}>{c.assignedTo.name}</option>}
+                {meta?.assignees.map((a) => (
+                  <option key={a.id} value={a.id}>{a.name}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        </div>
+        <div>
+          <p className="text-[0.85rem] font-semibold mb-1.5">Etiquetas</p>
+          <div className="flex flex-wrap gap-1.5 mb-2">
+            {c.tags.length === 0 && <span className="text-[0.88rem] text-soft">Sin etiquetas.</span>}
+            {c.tags.map((t) => (
+              <span key={t} className="inline-flex items-center gap-1 rounded-full bg-bg-deep pl-2.5 pr-1 py-[3px] text-[0.8rem] font-bold text-muted">
+                #{t}
+                {canManage && (
+                  <button
+                    type="button"
+                    aria-label={`Quitar ${t}`}
+                    disabled={busy}
+                    onClick={() => void patch({ tags: c.tags.filter((x) => x !== t) })}
+                    className="rounded-full p-0.5 hover:bg-line"
+                  >
+                    <X className="size-3" aria-hidden />
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+          {canManage && (
+            <form onSubmit={addTag} className="flex gap-2">
+              <Input
+                aria-label="Nueva etiqueta"
+                value={newTag}
+                maxLength={40}
+                list="contact-tags"
+                placeholder="vip, grupo, corporativo…"
+                onChange={(e) => setNewTag(e.target.value)}
+              />
+              <datalist id="contact-tags">
+                {meta?.tags.filter((t) => !c.tags.includes(t)).map((t) => <option key={t} value={t} />)}
+              </datalist>
+              <Button type="submit" variant="ghost" disabled={!newTag.trim() || busy}>
+                Sumar
+              </Button>
+            </form>
+          )}
+        </div>
+        {error && <Alert tone="error">{error}</Alert>}
+      </div>
+    </Card>
   );
 }

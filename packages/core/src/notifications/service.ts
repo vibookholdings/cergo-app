@@ -27,7 +27,10 @@ export async function notifyHandoff(deps: Deps, handoffId: string): Promise<void
     .limit(1);
   if (!row || row.handoff.notifiedAt) return;
   const h = row.handoff;
-  const url = `${deps.config.appUrl}/h/${h.hotelId}/pendientes/${h.id}`;
+  // Si vino de un chat de WhatsApp, el link abre ese chat: ahí recepción contesta.
+  const url = h.conversationId?.startsWith("wa:")
+    ? `${deps.config.appUrl}/h/${h.hotelId}/chats?c=${h.conversationId.slice(3)}`
+    : `${deps.config.appUrl}/h/${h.hotelId}/pendientes/${h.id}`;
   const to = await notificationRecipients(deps.db, h.hotelId, ["owner", "reception"]);
   if (to.length) {
     await deps.mailer.send(

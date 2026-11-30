@@ -68,6 +68,16 @@ export const bookingStatusLabels: Record<BookingStatus, string> = {
   cancelled: "Cancelada",
 };
 
+/** Etapa comercial del huésped en el CRM. */
+export const leadStages = ["new", "quoted", "booked", "lost"] as const;
+export type LeadStage = (typeof leadStages)[number];
+export const leadStageLabels: Record<LeadStage, string> = {
+  new: "Consulta",
+  quoted: "Cotizado",
+  booked: "Reservó",
+  lost: "Perdido",
+};
+
 export const versionStatuses = ["draft", "publishing", "published", "archived", "failed"] as const;
 export type VersionStatus = (typeof versionStatuses)[number];
 export const versionStatusLabels: Record<VersionStatus, string> = {

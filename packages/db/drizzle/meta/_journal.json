@@ -36,6 +36,13 @@
       "when": 1796052806757,
       "tag": "0004_contact_interest",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796053199003,
+      "tag": "0005_lead_stage",
+      "breakpoints": true
     }
   ]
 }
