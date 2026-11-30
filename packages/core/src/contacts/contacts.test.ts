@@ -4,9 +4,9 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { performPublish, requestPublish, saveDraft } from "../agent/service";
 import { processWebhookEvent, receiveElevenlabsEvent } from "../calls/ingest";
 import { addDays, localDay } from "../hours";
-import { createHotelFixture, createTestDeps, resetDatabase } from "../testing";
-import { authenticateTool, bookingTool, handoffTool } from "../tools/service";
-import { backfillContacts, getContact, listContacts, normalizePhone, phoneKey, updateContact } from "./service";
+import { addMemberFixture, createHotelFixture, createTestDeps, createUserFixture, resetDatabase } from "../testing";
+import { authenticateTool, bookingTool, handoffTool, quoteTool } from "../tools/service";
+import { backfillContacts, getContact, getContactsMeta, listContacts, normalizePhone, phoneKey, updateContact } from "./service";
 
 describe("teléfonos", () => {
   it("normaliza a formato internacional", () => {
@@ -188,5 +188,65 @@ describe("CRM: fichas de contacto", () => {
     const [call] = await deps.db.select().from(calls);
     expect(call?.contactId).toBeTruthy();
     expect(await deps.db.select().from(bookings)).toHaveLength(0);
+  });
+
+  it("la etapa avanza sola con la cotización y la reserva, y nunca retrocede", async () => {
+    const fx = await publishedHotel();
+    const ctx = await authenticateTool(deps, fx.toolToken);
+    await ingest(callPayload("conv-stage", "+5491122334455"));
+    const [c0] = await deps.db.select().from(contacts);
+    expect(c0?.stage).toBe("new");
+
+    const checkIn = addDays(localDay(new Date(), TZ), 30);
+    const checkOut = addDays(checkIn, 2);
+    await quoteTool(deps, { ...ctx, contactId: c0!.id }, { conversation_id: "conv-stage", check_in: checkIn, check_out: checkOut, adults: 2, children: 0 });
+    expect((await deps.db.select().from(contacts))[0]?.stage).toBe("quoted");
+
+    await bookingTool(deps, ctx, {
+      conversation_id: "conv-stage",
+      guest_name: "Laura",
+      guest_phone: "11 2233 4455",
+      check_in: checkIn,
+      check_out: checkOut,
+      adults: 2,
+      children: 0,
+      room_type: "Suite Lago",
+    });
+    expect((await deps.db.select().from(contacts))[0]?.stage).toBe("booked");
+
+    // Otra cotización no la baja de "Reservó".
+    await quoteTool(deps, { ...ctx, contactId: c0!.id }, { check_in: checkIn, check_out: checkOut, adults: 2, children: 0 });
+    expect((await deps.db.select().from(contacts))[0]?.stage).toBe("booked");
+  });
+
+  it("el hotel cambia la etapa, etiqueta y asigna; la lista filtra por eso", async () => {
+    const fx = await publishedHotel();
+    await ingest(callPayload("conv-a", "+5491122334455"));
+    await ingest(callPayload("conv-b", "+5491166667777"));
+    const ana = await createUserFixture(deps.db, { email: "ana@hotel.example", name: "Ana" });
+    await addMemberFixture(deps.db, ana.id, fx.hotelId, "reception");
+    const outsider = await createUserFixture(deps.db, { email: "otro@example.com" });
+    const [a, b] = await deps.db.select().from(contacts).orderBy(contacts.phone);
+
+    const updated = await withTenant(deps.db, fx.hotelId, (tx) =>
+      updateContact(tx, fx.hotelId, a!.id, { stage: "lost", tags: ["vip", "VIP", "grupo"], assignedTo: ana.id }, { userId: ana.id }),
+    );
+    expect(updated.stage).toBe("lost");
+    expect(updated.tags).toEqual(["vip", "grupo"]);
+    expect(updated.assignedTo).toEqual({ id: ana.id, name: "Ana" });
+    await expect(
+      withTenant(deps.db, fx.hotelId, (tx) => updateContact(tx, fx.hotelId, b!.id, { assignedTo: outsider.id }, { userId: ana.id })),
+    ).rejects.toThrow(/equipo/);
+
+    const list = (q: Parameters<typeof listContacts>[2]) => withTenant(deps.db, fx.hotelId, (tx) => listContacts(tx, fx.hotelId, q, ana.id));
+    expect((await list({ stage: "lost", limit: 50 })).items.map((c) => c.id)).toEqual([a!.id]);
+    expect((await list({ stage: "new", limit: 50 })).items.map((c) => c.id)).toEqual([b!.id]);
+    expect((await list({ tag: "vip", limit: 50 })).items).toHaveLength(1);
+    expect((await list({ assigned: "me", limit: 50 })).items.map((c) => c.id)).toEqual([a!.id]);
+
+    const meta = await withTenant(deps.db, fx.hotelId, (tx) => getContactsMeta(tx, fx.hotelId));
+    expect(meta.stages).toEqual({ new: 1, quoted: 0, booked: 0, lost: 1 });
+    expect(meta.tags).toEqual(["grupo", "vip"]);
+    expect(meta.assignees.map((x) => x.name)).toContain("Ana");
   });
 });

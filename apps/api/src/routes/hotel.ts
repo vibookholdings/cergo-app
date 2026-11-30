@@ -44,6 +44,7 @@ import {
   inviteMember,
   listBookings,
   listCalls,
+  getContactsMeta,
   listContacts,
   listConversations,
   listHandoffs,
@@ -175,7 +176,11 @@ export const hotelRoutes = new Hono<AppEnv>()
   // CRM: contactos (una ficha por huésped con todo lo que pasó en cada canal)
   .get("/contacts", need("contacts:view"), async (c) => {
     const q = readQuery(c, contactsQuery);
-    return c.json(await inHotel(c, (tx) => listContacts(tx, c.get("hotel").id, q)));
+    const userId = actorOf(c).userId;
+    return c.json(await inHotel(c, (tx) => listContacts(tx, c.get("hotel").id, q, userId)));
+  })
+  .get("/contacts/meta", need("contacts:view"), async (c) => {
+    return c.json(await inHotel(c, (tx) => getContactsMeta(tx, c.get("hotel").id)));
   })
   .get("/contacts/:id", need("contacts:view"), async (c) => {
     const id = idParam(c.req.param("id"));

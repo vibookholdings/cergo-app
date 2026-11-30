@@ -89,6 +89,8 @@ export const conversationMode = pgEnum("conversation_mode", ["bot", "human"]);
 export const messageDirection = pgEnum("message_direction", ["in", "out"]);
 export const messageAuthor = pgEnum("message_author", ["guest", "agent", "staff", "hotel_app", "system"]);
 export const messageStatus = pgEnum("message_status", ["received", "queued", "sent", "delivered", "read", "failed"]);
+/** Etapa comercial del huésped: avanza sola con cotizaciones y reservas; el hotel la corrige a mano. */
+export const leadStage = pgEnum("lead_stage", ["new", "quoted", "booked", "lost"]);
 export const jobStatus = pgEnum("job_status", ["queued", "running", "done", "failed"]);
 
 // ---------------------------------------------------------------------------
@@ -317,6 +319,10 @@ export const contacts = pgTable(
     /** Qué busca el huésped según su última consulta (lo anota el agente de WhatsApp). */
     interest: text("interest"),
     interestAt: timestamp("interest_at", { withTimezone: true }),
+    stage: leadStage("stage").notNull().default("new"),
+    stageChangedAt: timestamp("stage_changed_at", { withTimezone: true }),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    assignedTo: uuid("assigned_to").references(() => users.id, { onDelete: "set null" }),
     firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: createdAt(),
@@ -325,6 +331,8 @@ export const contacts = pgTable(
   (t) => [
     uniqueIndex("contacts_hotel_phone_key").on(t.hotelId, t.phoneKey),
     index("contacts_hotel_last_seen_idx").on(t.hotelId, t.lastSeenAt.desc()),
+    index("contacts_hotel_stage_idx").on(t.hotelId, t.stage),
+    index("contacts_tags_idx").using("gin", t.tags),
   ],
 );
 

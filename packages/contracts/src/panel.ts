@@ -6,12 +6,14 @@ import {
   callReasons,
   handoffStatuses,
   hotelRoles,
+  leadStages,
   type BookingKind,
   type BookingStatus,
   type CallOutcome,
   type CallReason,
   type HandoffStatus,
   type HandoffUrgency,
+  type LeadStage,
   type Role,
   type VersionStatus,
 } from "./labels";
@@ -88,8 +90,14 @@ export const updateBookingInput = z.object({
   pmsId: z.string().max(120).nullable().optional(),
 });
 
+const tag = z.string().trim().toLowerCase().min(1).max(40);
+
 export const contactsQuery = z.object({
   q: z.string().trim().max(200).optional(),
+  stage: z.enum(leadStages).optional(),
+  tag: tag.optional(),
+  /** "me": los asignados a quien consulta. */
+  assigned: z.enum(["me"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z.string().max(200).optional(),
 });
@@ -109,6 +117,13 @@ export const updateContactInput = z.object({
     .nullable()
     .optional(),
   notes: optionalText(4000),
+  stage: z.enum(leadStages).optional(),
+  tags: z
+    .array(tag)
+    .max(20)
+    .transform((t) => [...new Set(t)])
+    .optional(),
+  assignedTo: z.string().uuid().nullable().optional(),
 });
 export type UpdateContactInput = z.infer<typeof updateContactInput>;
 
@@ -285,6 +300,9 @@ export type ContactListItem = {
   /** Qué busca según su última consulta por WhatsApp (lo anota el agente). */
   interest: string | null;
   interestAt: string | null;
+  stage: LeadStage;
+  tags: string[];
+  assignedTo: { id: string; name: string } | null;
   firstSeenAt: string;
   lastSeenAt: string;
   calls: number;
@@ -347,6 +365,13 @@ export type WhatsappAccountInfo = {
     lastError: string | null;
     connectedAt: string;
   } | null;
+};
+
+/** Para los filtros de Contactos: cuántos hay en cada etapa, las etiquetas en uso y a quién se puede asignar. */
+export type ContactsMeta = {
+  stages: Record<LeadStage, number>;
+  tags: string[];
+  assignees: { id: string; name: string }[];
 };
 
 export type ContactDetail = ContactListItem & {

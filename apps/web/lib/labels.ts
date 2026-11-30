@@ -1,4 +1,4 @@
-import type { BookingStatus, CallOutcome, HandoffStatus, HandoffUrgency } from "@cergo/contracts";
+import type { BookingStatus, CallOutcome, HandoffStatus, HandoffUrgency, LeadStage } from "@cergo/contracts";
 
 type Tone = "lime" | "warn" | "soft" | "brand" | "error";
 
@@ -11,3 +11,5 @@ export const urgencyTone = (u: HandoffUrgency): Tone => (u === "emergency" ? "er
 
 export const bookingTone = (s: BookingStatus): Tone =>
   s === "confirmed" || s === "paid" ? "lime" : s === "pending" ? "warn" : s === "quoted" ? "brand" : "soft";
+
+export const stageTone: Record<LeadStage, Tone> = { new: "brand", quoted: "warn", booked: "lime", lost: "soft" };

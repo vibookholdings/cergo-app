@@ -1,5 +1,5 @@
-import type { ContactActivity, ContactDetail, ContactListItem, Paginated, UpdateContactInput } from "@cergo/contracts";
-import { and, bookings, calls, contacts, desc, eq, handoffs, ilike, inArray, isNotNull, isNull, lt, or, sql, type Db, type DbOrTx, type Tx } from "@cergo/db";
+import { leadStages, type ContactActivity, type ContactDetail, type ContactListItem, type ContactsMeta, type LeadStage, type Paginated, type UpdateContactInput } from "@cergo/contracts";
+import { alias, and, arrayContains, bookings, calls, contacts, desc, eq, handoffs, ilike, inArray, isNotNull, isNull, lt, memberships, or, sql, users, type Db, type DbOrTx, type Tx } from "@cergo/db";
 import { audit } from "../audit";
 import { toBookingItem } from "../bookings/service";
 import { toCallItem } from "../calls/queries";
@@ -48,6 +48,19 @@ export function phoneKey(phone: string): string {
 // ---------------------------------------------------------------------------
 // Alta automática desde los canales
 // ---------------------------------------------------------------------------
+
+/**
+ * La etapa avanza sola con lo que pasa en los canales: una cotización lo pasa a "Cotizado" (o
+ * reabre a un "Perdido") y una reserva, a "Reservó". Nunca retrocede.
+ */
+export async function advanceStage(tx: DbOrTx, contactId: string | null | undefined, to: "quoted" | "booked"): Promise<void> {
+  if (!contactId) return;
+  const from: LeadStage[] = to === "quoted" ? ["new", "lost"] : ["new", "quoted", "lost"];
+  await tx
+    .update(contacts)
+    .set({ stage: to, stageChangedAt: new Date() })
+    .where(and(eq(contacts.id, contactId), inArray(contacts.stage, from)));
+}
 
 /**
  * Completa nombre y mail de una ficha que ya existe, sin pisar lo que estaba cargado.
@@ -149,6 +162,15 @@ export async function backfillContacts(db: Db): Promise<number> {
         linked++;
       }
     }
+    // Etapa inicial de las fichas que nunca se tocaron, según lo que ya pasó.
+    await tx.execute(sql`
+      update contacts c set stage = 'booked', stage_changed_at = now()
+      where c.stage in ('new', 'quoted') and c.stage_changed_at is null
+        and exists (select 1 from bookings b where b.contact_id = c.id and b.kind = 'booking' and b.status not in ('lost', 'cancelled'))`);
+    await tx.execute(sql`
+      update contacts c set stage = 'quoted', stage_changed_at = now()
+      where c.stage = 'new' and c.stage_changed_at is null
+        and exists (select 1 from bookings b where b.contact_id = c.id)`);
   });
   return linked;
 }
@@ -157,8 +179,16 @@ export async function backfillContacts(db: Db): Promise<number> {
 // Panel
 // ---------------------------------------------------------------------------
 
-type ContactRow = typeof contacts.$inferSelect;
+type ContactRow = typeof contacts.$inferSelect & { assigneeName: string | null };
 type Counts = { calls: number; bookings: number; openHandoffs: number };
+
+const assignee = alias(users, "contact_assignee");
+const contactSelect = (tx: DbOrTx) =>
+  tx
+    .select({ c: contacts, assigneeName: assignee.name })
+    .from(contacts)
+    .leftJoin(assignee, eq(assignee.id, contacts.assignedTo));
+const flat = (r: { c: typeof contacts.$inferSelect; assigneeName: string | null }): ContactRow => ({ ...r.c, assigneeName: r.assigneeName });
 
 const toItem = (r: ContactRow, n: Counts | undefined): ContactListItem => ({
   id: r.id,
@@ -167,6 +197,9 @@ const toItem = (r: ContactRow, n: Counts | undefined): ContactListItem => ({
   email: r.email,
   interest: r.interest,
   interestAt: r.interestAt?.toISOString() ?? null,
+  stage: r.stage,
+  tags: r.tags,
+  assignedTo: r.assignedTo ? { id: r.assignedTo, name: r.assigneeName ?? "Sin nombre" } : null,
   firstSeenAt: r.firstSeenAt.toISOString(),
   lastSeenAt: r.lastSeenAt.toISOString(),
   calls: n?.calls ?? 0,
@@ -211,9 +244,13 @@ const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
 export async function listContacts(
   tx: DbOrTx,
   hotelId: string,
-  q: { q?: string; limit: number; cursor?: string },
+  q: { q?: string; stage?: LeadStage; tag?: string; assigned?: "me"; limit: number; cursor?: string },
+  userId?: string,
 ): Promise<Paginated<ContactListItem>> {
   const conds = [eq(contacts.hotelId, hotelId)];
+  if (q.stage) conds.push(eq(contacts.stage, q.stage));
+  if (q.tag) conds.push(arrayContains(contacts.tags, [q.tag]));
+  if (q.assigned === "me" && userId) conds.push(eq(contacts.assignedTo, userId));
   if (q.q) {
     const text = `%${likeEscape(fold(q.q))}%`;
     const search = [sql`${foldSql(contacts.name)} like ${text}`, ilike(contacts.email, text)];
@@ -227,12 +264,12 @@ export async function listContacts(
   }
   const cur = decodeCursor(q.cursor);
   if (cur) conds.push(or(lt(contacts.lastSeenAt, cur.at), and(eq(contacts.lastSeenAt, cur.at), lt(contacts.id, cur.id)))!);
-  const rows = await tx
-    .select()
-    .from(contacts)
-    .where(and(...conds))
-    .orderBy(desc(contacts.lastSeenAt), desc(contacts.id))
-    .limit(q.limit + 1);
+  const rows = (
+    await contactSelect(tx)
+      .where(and(...conds))
+      .orderBy(desc(contacts.lastSeenAt), desc(contacts.id))
+      .limit(q.limit + 1)
+  ).map(flat);
   const page = rows.slice(0, q.limit);
   const counts = await countsFor(tx, hotelId, page.map((r) => r.id));
   const last = rows.length > q.limit ? rows[q.limit - 1] : undefined;
@@ -240,8 +277,9 @@ export async function listContacts(
 }
 
 export async function getContact(tx: DbOrTx, hotelId: string, id: string): Promise<ContactDetail> {
-  const [row] = await tx.select().from(contacts).where(and(eq(contacts.id, id), eq(contacts.hotelId, hotelId))).limit(1);
-  if (!row) throw new AppError("not_found", "Contacto no encontrado");
+  const [found] = await contactSelect(tx).where(and(eq(contacts.id, id), eq(contacts.hotelId, hotelId))).limit(1);
+  if (!found) throw new AppError("not_found", "Contacto no encontrado");
+  const row = flat(found);
   const callRows = await tx.select().from(calls).where(and(eq(calls.hotelId, hotelId), eq(calls.contactId, id))).orderBy(desc(calls.startedAt)).limit(100);
   const bookingRows = await tx.select().from(bookings).where(and(eq(bookings.hotelId, hotelId), eq(bookings.contactId, id))).orderBy(desc(bookings.createdAt)).limit(100);
   const handoffItems = await listHandoffsForContact(tx, hotelId, id, 100);
@@ -269,7 +307,18 @@ export async function updateContact(
     ...(input.name !== undefined ? { name: input.name } : {}),
     ...(input.email !== undefined ? { email: input.email?.toLowerCase() ?? null } : {}),
     ...(input.notes !== undefined ? { notes: input.notes } : {}),
+    ...(input.stage !== undefined && input.stage !== before.stage ? { stage: input.stage, stageChangedAt: new Date() } : {}),
+    ...(input.tags !== undefined ? { tags: [...new Set(input.tags.map((t) => t.trim().toLowerCase()).filter(Boolean))] } : {}),
+    ...(input.assignedTo !== undefined ? { assignedTo: input.assignedTo } : {}),
   };
+  if (input.assignedTo) {
+    const [member] = await tx
+      .select({ id: memberships.id })
+      .from(memberships)
+      .where(and(eq(memberships.userId, input.assignedTo), eq(memberships.organizationId, hotelId)))
+      .limit(1);
+    if (!member) throw new AppError("bad_request", "Esa persona no es del equipo del hotel");
+  }
   if (Object.keys(set).length) {
     await tx.update(contacts).set(set).where(eq(contacts.id, id));
     await audit(tx, {
@@ -278,11 +327,32 @@ export async function updateContact(
       action: "contact.update",
       targetType: "contact",
       targetId: id,
-      before: { name: before.name, email: before.email, notes: before.notes },
+      before: { name: before.name, email: before.email, notes: before.notes, stage: before.stage, tags: before.tags, assignedTo: before.assignedTo },
       after: set,
       ip: actor.ip,
       viaStaff: actor.viaStaff,
     });
   }
   return getContact(tx, hotelId, id);
+}
+
+/** Conteo por etapa, etiquetas en uso y equipo del hotel, para los filtros de Contactos. */
+export async function getContactsMeta(tx: DbOrTx, hotelId: string): Promise<ContactsMeta> {
+  const counts = await tx
+    .select({ stage: contacts.stage, n: sql<number>`count(*)::int` })
+    .from(contacts)
+    .where(eq(contacts.hotelId, hotelId))
+    .groupBy(contacts.stage);
+  const stages = Object.fromEntries(leadStages.map((s) => [s, 0])) as ContactsMeta["stages"];
+  for (const r of counts) stages[r.stage] = r.n;
+  const tagRows = await tx.execute<{ tag: string }>(
+    sql`select distinct unnest(tags) as tag from contacts where hotel_id = ${hotelId} order by 1 limit 200`,
+  );
+  const team = await tx
+    .select({ id: users.id, name: users.name })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(eq(memberships.organizationId, hotelId))
+    .orderBy(users.name);
+  return { stages, tags: tagRows.rows.map((r) => r.tag), assignees: team.map((t) => ({ id: t.id, name: t.name ?? "Sin nombre" })) };
 }

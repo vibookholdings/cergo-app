@@ -1,13 +1,15 @@
 "use client";
 
-import type { ContactListItem } from "@cergo/contracts";
+import { leadStageLabels, leadStages, type ContactListItem, type ContactsMeta, type LeadStage } from "@cergo/contracts";
 import { BookUser, Search } from "lucide-react";
 import { useState } from "react";
 import { FilterBar, List, LoadMore, RowLink } from "@/components/list";
 import { useHotel } from "@/components/shell";
-import { Alert, Card, EmptyState, Field, Input, Loading, PageHeader, Pill } from "@/components/ui";
+import { Alert, Card, EmptyState, Field, Input, Loading, PageHeader, Pill, Select, Tabs } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { formatRelative } from "@/lib/format";
+import { stageTone } from "@/lib/labels";
+import { useApi } from "@/lib/use-api";
 import { useDebounced } from "@/lib/use-debounced";
 import { qs, usePaged } from "@/lib/use-paged";
 
@@ -17,15 +19,36 @@ export default function ContactsPage() {
   const hotel = useHotel();
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim());
-  const paged = usePaged<ContactListItem>(`/h/${hotel.id}/contacts${qs({ q })}`);
+  const [stage, setStage] = useState<LeadStage | "">("");
+  const [tag, setTag] = useState("");
+  const [mine, setMine] = useState(false);
+  const meta = useApi<ContactsMeta>(`/h/${hotel.id}/contacts/meta`);
+  const paged = usePaged<ContactListItem>(`/h/${hotel.id}/contacts${qs({ q, stage, tag, assigned: mine ? "me" : undefined })}`);
+  const filtered = Boolean(q || stage || tag || mine);
 
   return (
     <>
       <PageHeader
         title="Contactos"
-        description="Cada huésped que habló con el agente, con todo lo que pasó: llamadas, cotizaciones, reservas y pendientes. Se arman solos con el teléfono."
+        description="Cada huésped que habló con el agente, con todo lo que pasó: llamadas, chats, cotizaciones, reservas y pendientes. Se arman solos con el teléfono y avanzan de etapa solos cuando cotizan o reservan."
       />
       <FilterBar>
+        <Tabs
+          value={stage}
+          onChange={setStage}
+          options={[
+            { value: "" as const, label: "Todos" },
+            ...leadStages.map((s) => ({
+              value: s,
+              label: (
+                <>
+                  {leadStageLabels[s]}
+                  {meta.data && <span className="ml-1.5 tabular text-soft">{meta.data.stages[s]}</span>}
+                </>
+              ),
+            })),
+          ]}
+        />
         <Field label="Buscar" className="w-full sm:w-[340px]">
           {(id) => (
             <div className="relative">
@@ -34,6 +57,22 @@ export default function ContactsPage() {
             </div>
           )}
         </Field>
+        {meta.data && meta.data.tags.length > 0 && (
+          <Field label="Etiqueta" className="w-[calc(50%-6px)] sm:w-[170px]">
+            {(id) => (
+              <Select id={id} value={tag} onChange={(e) => setTag(e.target.value)}>
+                <option value="">Todas</option>
+                {meta.data!.tags.map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        )}
+        <label className="inline-flex items-center gap-2 h-10 text-[0.9rem] font-semibold cursor-pointer">
+          <input type="checkbox" className="size-4 accent-brand" checked={mine} onChange={(e) => setMine(e.target.checked)} />
+          Asignados a mí
+        </label>
       </FilterBar>
 
       {paged.error && <Alert tone="error">{paged.error.message}</Alert>}
@@ -41,8 +80,8 @@ export default function ContactsPage() {
       {paged.ready && (
         <Card className={cn("transition-opacity", paged.loading && "opacity-60")}>
           {paged.items.length === 0 ? (
-            <EmptyState icon={<BookUser className="size-5" />} title={q ? "No hay contactos que coincidan" : "Todavía no hay contactos"}>
-              {q ? "Probá con otra parte del nombre o del teléfono." : "Cuando alguien llame o deje sus datos, su ficha aparece acá."}
+            <EmptyState icon={<BookUser className="size-5" />} title={filtered ? "No hay contactos que coincidan" : "Todavía no hay contactos"}>
+              {filtered ? "Probá con otro filtro o con otra parte del nombre o del teléfono." : "Cuando alguien llame o escriba por WhatsApp, su ficha aparece acá."}
             </EmptyState>
           ) : (
             <List>
@@ -57,9 +96,14 @@ export default function ContactsPage() {
                       {c.interest && <p className="text-[0.88rem] truncate mt-0.5">Busca: {c.interest}</p>}
                       <p className="text-[0.8rem] text-soft mt-0.5">
                         Último contacto {formatRelative(c.lastSeenAt)} · {plural(c.calls, "llamada", "llamadas")}
+                        {c.assignedTo && ` · A cargo de ${c.assignedTo.name}`}
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-1.5 sm:justify-end">
+                      <Pill tone={stageTone[c.stage]}>{leadStageLabels[c.stage]}</Pill>
+                      {c.tags.slice(0, 3).map((t) => (
+                        <Pill key={t}>#{t}</Pill>
+                      ))}
                       {c.openHandoffs > 0 && <Pill tone="warn">{plural(c.openHandoffs, "pendiente", "pendientes")}</Pill>}
                       {c.bookings > 0 && <Pill tone="lime">{plural(c.bookings, "reserva", "reservas")}</Pill>}
                     </div>
