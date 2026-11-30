@@ -15,6 +15,27 @@
       "when": 1795811152102,
       "tag": "0001_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795900891308,
+      "tag": "0002_contacts",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796052035060,
+      "tag": "0003_whatsapp",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796052806757,
+      "tag": "0004_contact_interest",
+      "breakpoints": true
     }
   ]
 }

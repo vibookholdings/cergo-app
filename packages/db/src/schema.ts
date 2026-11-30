@@ -83,6 +83,12 @@ export const bookingStatus = pgEnum("booking_status", [
   "lost",
   "cancelled",
 ]);
+export const waAccountStatus = pgEnum("wa_account_status", ["connected", "disconnected", "error"]);
+export const conversationStatus = pgEnum("conversation_status", ["open", "closed"]);
+export const conversationMode = pgEnum("conversation_mode", ["bot", "human"]);
+export const messageDirection = pgEnum("message_direction", ["in", "out"]);
+export const messageAuthor = pgEnum("message_author", ["guest", "agent", "staff", "hotel_app", "system"]);
+export const messageStatus = pgEnum("message_status", ["received", "queued", "sent", "delivered", "read", "failed"]);
 export const jobStatus = pgEnum("job_status", ["queued", "running", "done", "failed"]);
 
 // ---------------------------------------------------------------------------
@@ -288,6 +294,135 @@ export const agentConfigVersions = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// Contactos (CRM): una ficha por huésped, identificada por su teléfono
+// ---------------------------------------------------------------------------
+
+export const contacts = pgTable(
+  "contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    /** Teléfono en formato internacional (+5491122334455), como se muestra. */
+    phone: text("phone"),
+    /**
+     * Clave para unir canales: el mismo número llega distinto por teléfono y por WhatsApp
+     * (en Argentina WhatsApp agrega un 9 después del 54). Ver `phoneKey()` en core.
+     */
+    phoneKey: text("phone_key"),
+    name: text("name"),
+    email: text("email"),
+    notes: text("notes"),
+    /** Qué busca el huésped según su última consulta (lo anota el agente de WhatsApp). */
+    interest: text("interest"),
+    interestAt: timestamp("interest_at", { withTimezone: true }),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("contacts_hotel_phone_key").on(t.hotelId, t.phoneKey),
+    index("contacts_hotel_last_seen_idx").on(t.hotelId, t.lastSeenAt.desc()),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// WhatsApp: número del hotel, conversaciones y mensajes
+// ---------------------------------------------------------------------------
+
+/** El número de WhatsApp del hotel conectado por Embedded Signup (uno por hotel). */
+export const whatsappAccounts = pgTable(
+  "whatsapp_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    wabaId: text("waba_id").notNull(),
+    phoneNumberId: text("phone_number_id").notNull(),
+    displayPhone: text("display_phone").notNull(),
+    verifiedName: text("verified_name"),
+    /** Sigue usando la app WhatsApp Business en el celular a la vez (coexistencia). */
+    coexistence: boolean("coexistence").notNull().default(true),
+    /** Token del negocio del hotel, cifrado con AUTH_SECRET. */
+    accessTokenEnc: text("access_token_enc").notNull(),
+    status: waAccountStatus("status").notNull().default("connected"),
+    lastError: text("last_error"),
+    connectedBy: uuid("connected_by").references(() => users.id, { onDelete: "set null" }),
+    connectedAt: timestamp("connected_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("whatsapp_accounts_hotel_key").on(t.hotelId), uniqueIndex("whatsapp_accounts_phone_key").on(t.phoneNumberId)],
+);
+
+/** Una conversación por huésped y canal. `mode` dice si contesta el agente o una persona. */
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    channel: text("channel").notNull().default("whatsapp"),
+    status: conversationStatus("status").notNull().default("open"),
+    mode: conversationMode("mode").notNull().default("bot"),
+    /** Mientras sea futuro, el agente no contesta (alguien del hotel tomó el chat). */
+    botPausedUntil: timestamp("bot_paused_until", { withTimezone: true }),
+    assignedTo: uuid("assigned_to").references(() => users.id, { onDelete: "set null" }),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Último mensaje del huésped: abre la ventana de 24 h en la que se puede escribir texto libre. */
+    lastInboundAt: timestamp("last_inbound_at", { withTimezone: true }),
+    lastPreview: text("last_preview"),
+    unread: integer("unread").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("conversations_contact_channel_key").on(t.hotelId, t.contactId, t.channel),
+    index("conversations_hotel_last_idx").on(t.hotelId, t.lastMessageAt.desc()),
+  ],
+);
+
+export type MessageMedia = { id?: string; mimeType?: string; caption?: string; filename?: string; latitude?: number; longitude?: number };
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    direction: messageDirection("direction").notNull(),
+    author: messageAuthor("author").notNull(),
+    authorUserId: uuid("author_user_id").references(() => users.id, { onDelete: "set null" }),
+    /** Id de Meta (wamid...). Único: los webhooks repetidos no duplican mensajes. */
+    externalId: text("external_id"),
+    type: text("type").notNull().default("text"),
+    text: text("text"),
+    media: jsonb("media").$type<MessageMedia>(),
+    status: messageStatus("status").notNull(),
+    error: text("error"),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("messages_external_key").on(t.externalId),
+    index("messages_conversation_idx").on(t.conversationId, t.sentAt),
+    index("messages_text_search_idx").using("gin", sql`to_tsvector('simple', coalesce(${t.text}, ''))`),
+  ],
+);
+
+// ---------------------------------------------------------------------------
 // Llamadas
 // ---------------------------------------------------------------------------
 
@@ -299,6 +434,7 @@ export const calls = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
+    contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
     conversationId: text("conversation_id").notNull(),
     status: callStatus("status").notNull().default("completed"),
     callerNumber: text("caller_number"),
@@ -321,6 +457,7 @@ export const calls = pgTable(
   (t) => [
     uniqueIndex("calls_conversation_key").on(t.conversationId),
     index("calls_hotel_started_idx").on(t.hotelId, t.startedAt.desc()),
+    index("calls_contact_idx").on(t.contactId),
   ],
 );
 
@@ -358,6 +495,7 @@ export const handoffs = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     callId: uuid("call_id").references(() => calls.id, { onDelete: "set null" }),
+    contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
     conversationId: text("conversation_id"),
     guestName: text("guest_name"),
     guestPhone: text("guest_phone"),
@@ -375,6 +513,7 @@ export const handoffs = pgTable(
   (t) => [
     index("handoffs_hotel_status_idx").on(t.hotelId, t.status, t.createdAt.desc()),
     index("handoffs_conversation_idx").on(t.conversationId),
+    index("handoffs_contact_idx").on(t.contactId),
   ],
 );
 
@@ -407,6 +546,7 @@ export const bookings = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     callId: uuid("call_id").references(() => calls.id, { onDelete: "set null" }),
+    contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
     conversationId: text("conversation_id"),
     kind: bookingKind("kind").notNull(),
     status: bookingStatus("status").notNull(),
@@ -429,6 +569,7 @@ export const bookings = pgTable(
   (t) => [
     index("bookings_hotel_created_idx").on(t.hotelId, t.createdAt.desc()),
     index("bookings_conversation_idx").on(t.conversationId),
+    index("bookings_contact_idx").on(t.contactId),
   ],
 );
 

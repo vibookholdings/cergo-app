@@ -3,6 +3,8 @@ import {
   bookingsQuery,
   callsQuery,
   commentInput,
+  contactsQuery,
+  conversationsQuery,
   dashboardQuery,
   handoffsQuery,
   hotelSettingsInput,
@@ -10,9 +12,13 @@ import {
   publishInput,
   restoreInput,
   saveDraftInput,
+  sendMessageInput,
   updateBookingInput,
+  updateContactInput,
+  updateConversationInput,
   updateHandoffInput,
   updateMemberInput,
+  whatsappConnectInput,
   type BookingListItem,
   type HotelContext,
 } from "@cergo/contracts";
@@ -20,23 +26,31 @@ import {
   addHandoffComment,
   AppError,
   bookingsToCsv,
+  connectWhatsapp,
   createTestSession,
+  disconnectWhatsapp,
   discardDraft,
   getAgentState,
   getBooking,
   getCallAudio,
   getCallDetail,
+  getContact,
+  getConversation,
   getDashboard,
   getHandoff,
   getHotelSettings,
   getVersion,
+  getWhatsappAccount,
   inviteMember,
   listBookings,
   listCalls,
+  listContacts,
+  listConversations,
   listHandoffs,
   listPendingInvites,
   listTeam,
   listVersions,
+  markConversationRead,
   pendingBookings,
   removeMember,
   requestPublish,
@@ -44,7 +58,10 @@ import {
   reviewVersion,
   revokeInvite,
   saveDraft,
+  sendStaffMessage,
   updateBooking,
+  updateContact,
+  updateConversation,
   updateHandoff,
   updateHotelSettings,
   updateMember,
@@ -153,6 +170,59 @@ export const hotelRoutes = new Hono<AppEnv>()
     const id = idParam(c.req.param("id"));
     const input = await readJson(c, updateBookingInput);
     return c.json(await inHotel(c, (tx) => updateBooking(tx, c.get("hotel").id, id, input, actorOf(c))));
+  })
+
+  // CRM: contactos (una ficha por huésped con todo lo que pasó en cada canal)
+  .get("/contacts", need("contacts:view"), async (c) => {
+    const q = readQuery(c, contactsQuery);
+    return c.json(await inHotel(c, (tx) => listContacts(tx, c.get("hotel").id, q)));
+  })
+  .get("/contacts/:id", need("contacts:view"), async (c) => {
+    const id = idParam(c.req.param("id"));
+    return c.json(await inHotel(c, (tx) => getContact(tx, c.get("hotel").id, id)));
+  })
+  .patch("/contacts/:id", need("contacts:manage"), async (c) => {
+    const id = idParam(c.req.param("id"));
+    const input = await readJson(c, updateContactInput);
+    return c.json(await inHotel(c, (tx) => updateContact(tx, c.get("hotel").id, id, input, actorOf(c))));
+  })
+
+  // WhatsApp: bandeja de chats
+  .get("/conversations", need("inbox:view"), async (c) => {
+    const q = readQuery(c, conversationsQuery);
+    const userId = actorOf(c).userId;
+    return c.json(await inHotel(c, (tx) => listConversations(tx, c.get("hotel").id, userId, q)));
+  })
+  .get("/conversations/:id", need("inbox:view"), async (c) => {
+    const id = idParam(c.req.param("id"));
+    return c.json(await inHotel(c, (tx) => getConversation(tx, c.get("hotel").id, id)));
+  })
+  .post("/conversations/:id/read", need("inbox:view"), async (c) => {
+    const id = idParam(c.req.param("id"));
+    await inHotel(c, (tx) => markConversationRead(tx, c.get("hotel").id, id));
+    return noContent(c);
+  })
+  .post("/conversations/:id/messages", need("inbox:reply"), rateLimit("send-wa", 60, 60_000), async (c) => {
+    const id = idParam(c.req.param("id"));
+    const { text } = await readJson(c, sendMessageInput);
+    return c.json(await inHotel(c, (tx) => sendStaffMessage(tx, c.get("hotel").id, id, text, actorOf(c))));
+  })
+  .patch("/conversations/:id", need("inbox:reply"), async (c) => {
+    const id = idParam(c.req.param("id"));
+    const input = await readJson(c, updateConversationInput);
+    return c.json(await inHotel(c, (tx) => updateConversation(tx, c.get("hotel").id, id, input, actorOf(c))));
+  })
+
+  // WhatsApp: conexión del número del hotel
+  .get("/whatsapp", need("hotel:settings"), async (c) => {
+    return c.json(await inHotel(c, (tx) => getWhatsappAccount(tx, c.get("deps"), c.get("hotel").id)));
+  })
+  .post("/whatsapp/connect", need("hotel:settings"), rateLimit("wa-connect", 10, 60_000), async (c) => {
+    const input = await readJson(c, whatsappConnectInput);
+    return c.json(await connectWhatsapp(c.get("deps"), c.get("hotel").id, input, actorOf(c)));
+  })
+  .delete("/whatsapp", need("hotel:settings"), async (c) => {
+    return c.json(await disconnectWhatsapp(c.get("deps"), c.get("hotel").id, actorOf(c)));
   })
 
   // Configuración del agente (dos capas, borrador y publicación)

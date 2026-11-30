@@ -2,7 +2,7 @@ import { agentConfigSchema, type AgentState, type AgentVersionDetail, type Agent
 import { addDays, localDay, performPublish } from "@cergo/core";
 import { addMemberFixture, createHotelFixture, createTestDeps, createUserFixture, resetDatabase } from "@cergo/core/testing";
 import { agentConfigVersions, eq, webhookEvents } from "@cergo/db";
-import { signElevenlabsPayload } from "@cergo/integrations";
+import { signElevenlabsPayload, signMetaPayload } from "@cergo/integrations";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp, defaultOptions } from "./app";
 
@@ -139,6 +139,36 @@ describe("webhook y server tools", () => {
     const dup = await send(signElevenlabsPayload(body, SECRET));
     expect(await dup.json()).toEqual({ received: true, duplicate: true });
     expect(await deps.db.select().from(webhookEvents)).toHaveLength(1);
+  });
+
+  it("el webhook de WhatsApp verifica el token de Meta y la firma", async () => {
+    const cfg = deps.config.whatsapp!;
+    const verify = await app.request(`/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=${cfg.verifyToken}&hub.challenge=12345`);
+    expect(await verify.text()).toBe("12345");
+    expect((await app.request("/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=otro&hub.challenge=1")).status).toBe(403);
+
+    const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field: "messages", value: { metadata: { phone_number_id: "999" } } }] }] });
+    const send = (signature: string) =>
+      app.request("/webhooks/whatsapp", { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": signature }, body });
+    expect((await send("sha256=firma-falsa")).status).toBe(401);
+    expect((await send(signMetaPayload(body, cfg.appSecret))).status).toBe(200);
+    expect((await send(signMetaPayload(body, cfg.appSecret))).status).toBe(200);
+    expect((await deps.db.select().from(webhookEvents)).filter((e) => e.source === "whatsapp")).toHaveLength(1);
+  });
+
+  it("solo quien tiene permiso ve y contesta los chats", async () => {
+    const fx = await setup();
+    const reception = await login("recepcion@lago.test");
+    const list = await app.request(`/api/h/${fx.hotelId}/conversations`, { headers: { cookie: reception } });
+    expect(list.status).toBe(200);
+    // Conectar el número es del dueño (ajustes del hotel), no de recepción.
+    const connect = await app.request(`/api/h/${fx.hotelId}/whatsapp/connect`, json({ code: "abcd", wabaId: "123456", phoneNumberId: "654321" }, reception));
+    expect(connect.status).toBe(403);
+    const owner = await login("owner@lago.test", "10.0.0.2");
+    const ok = await app.request(`/api/h/${fx.hotelId}/whatsapp/connect`, json({ code: "abcd", wabaId: "123456", phoneNumberId: "654321" }, owner));
+    expect(ok.status).toBe(200);
+    const info = (await ok.json()) as { account: { displayPhone: string } | null };
+    expect(info.account?.displayPhone).toBeTruthy();
   });
 
   it("las server tools piden token y responden mensajes para el agente", async () => {

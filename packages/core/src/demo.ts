@@ -64,5 +64,6 @@ export function casaDelLagoConfig(): AgentConfig {
     languages: ["es", "en", "pt"],
     voiceId: null,
     advanced: "",
+    whatsappNotes: "",
   });
 }

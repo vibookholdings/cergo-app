@@ -88,6 +88,51 @@ export const updateBookingInput = z.object({
   pmsId: z.string().max(120).nullable().optional(),
 });
 
+export const contactsQuery = z.object({
+  q: z.string().trim().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.string().max(200).optional(),
+});
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((v) => v || null)
+    .nullable()
+    .optional();
+export const updateContactInput = z.object({
+  name: optionalText(120),
+  email: z
+    .union([z.literal(""), z.string().trim().email().max(200)])
+    .transform((v) => v || null)
+    .nullable()
+    .optional(),
+  notes: optionalText(4000),
+});
+export type UpdateContactInput = z.infer<typeof updateContactInput>;
+
+export const conversationsQuery = z.object({
+  status: z.enum(["open", "closed", "all"]).default("open"),
+  /** "mine": asignadas a quien consulta; "human": las que atiende una persona. */
+  filter: z.enum(["all", "mine", "human", "unread"]).default("all"),
+  q: z.string().trim().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.string().max(200).optional(),
+});
+export const sendMessageInput = z.object({ text: z.string().trim().min(1).max(4096) });
+export const updateConversationInput = z.object({
+  status: z.enum(["open", "closed"]).optional(),
+  /** "human" pausa al agente en este chat hasta que alguien lo devuelva; "bot" lo reactiva. */
+  mode: z.enum(["bot", "human"]).optional(),
+  assignedTo: z.string().uuid().nullable().optional(),
+});
+export const whatsappConnectInput = z.object({
+  code: z.string().min(4).max(2000),
+  wabaId: z.string().regex(/^\d{5,30}$/),
+  phoneNumberId: z.string().regex(/^\d{5,30}$/),
+});
+
 export const dashboardQuery = z.object({
   range: z.enum(["today", "7d", "30d", "month"]).default("7d"),
 });
@@ -185,6 +230,7 @@ export type HandoffListItem = {
   status: HandoffStatus;
   assignedTo: { id: string; name: string } | null;
   callId: string | null;
+  contactId: string | null;
   notifiedAt: string | null;
 };
 
@@ -210,6 +256,7 @@ export type BookingListItem = {
   roomType: string | null;
   totalUsd: number | null;
   callId: string | null;
+  contactId: string | null;
   notes: string | null;
   pmsId: string | null;
 };
@@ -227,6 +274,84 @@ export type CallListItem = {
   afterHours: boolean;
   isTest: boolean;
   status: "completed" | "failed";
+  contactId: string | null;
+};
+
+export type ContactListItem = {
+  id: string;
+  name: string | null;
+  phone: string | null;
+  email: string | null;
+  /** Qué busca según su última consulta por WhatsApp (lo anota el agente). */
+  interest: string | null;
+  interestAt: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  calls: number;
+  bookings: number;
+  openHandoffs: number;
+};
+
+/** Un hecho en la historia del huésped, de cualquier canal. Ordenados del más nuevo al más viejo. */
+export type ContactActivity =
+  | { type: "call"; at: string; call: CallListItem }
+  | { type: "booking"; at: string; booking: BookingListItem }
+  | { type: "handoff"; at: string; handoff: HandoffListItem }
+  | { type: "conversation"; at: string; conversation: ConversationListItem };
+
+export type ConversationStatus = "open" | "closed";
+export type ConversationMode = "bot" | "human";
+export type MessageAuthor = "guest" | "agent" | "staff" | "hotel_app" | "system";
+export type MessageStatus = "received" | "queued" | "sent" | "delivered" | "read" | "failed";
+
+export type ConversationListItem = {
+  id: string;
+  channel: "whatsapp";
+  contact: { id: string; name: string | null; phone: string | null };
+  status: ConversationStatus;
+  mode: ConversationMode;
+  /** null con mode "human": pausado hasta que alguien lo devuelva al agente. */
+  botPausedUntil: string | null;
+  assignedTo: { id: string; name: string } | null;
+  lastMessageAt: string;
+  lastPreview: string | null;
+  unread: number;
+  /** Hasta cuándo se puede escribir texto libre (24 h desde el último mensaje del huésped). */
+  windowOpenUntil: string | null;
+};
+
+export type MessageItem = {
+  id: string;
+  direction: "in" | "out";
+  author: MessageAuthor;
+  authorName: string | null;
+  type: string;
+  text: string | null;
+  media: { mimeType?: string; caption?: string; filename?: string } | null;
+  status: MessageStatus;
+  error: string | null;
+  sentAt: string;
+};
+
+export type ConversationDetail = ConversationListItem & { messages: MessageItem[] };
+
+export type WhatsappAccountInfo = {
+  /** Si CERGO tiene configurada la app de Meta (si no, no se puede conectar ningún número). */
+  available: boolean;
+  signup: { appId: string; configId: string; graphVersion: string } | null;
+  account: {
+    displayPhone: string;
+    verifiedName: string | null;
+    coexistence: boolean;
+    status: "connected" | "disconnected" | "error";
+    lastError: string | null;
+    connectedAt: string;
+  } | null;
+};
+
+export type ContactDetail = ContactListItem & {
+  notes: string | null;
+  activity: ContactActivity[];
 };
 
 export type CallDetail = CallListItem & {

@@ -7,6 +7,9 @@
  * enlace mágico), SEED_OWNER_EMAIL, SEED_RECEPTION_EMAIL, SEED_STAFF_EMAIL, SEED_ELEVENLABS_AGENT_ID.
  */
 import {
+  backfillContacts,
+  recordContactInterest,
+  upsertContact,
   addDays,
   casaDelLagoConfig,
   compileAgent,
@@ -24,10 +27,12 @@ import {
   bookings,
   callMessages,
   calls,
+  conversations,
   createDb,
   eq,
   handoffs,
   memberships,
+  messages,
   organizations,
   phoneLines,
   users,
@@ -179,6 +184,78 @@ async function ensureUser(db: Db, email: string, name: string, password: string 
   return u!.id;
 }
 
+/** Chats de WhatsApp de demostración (sin Meta): para ver la bandeja en staging. */
+const demoChats: { name: string; phone: string; interest?: string; minutesAgo: number; mode: "bot" | "human"; unread: number; lines: [("guest" | "agent" | "staff"), string][] }[] = [
+  {
+    name: "Valentina Ruiz",
+    phone: "+5491155501234",
+    interest: "2 adultos del 14 al 17 de enero, le interesa la Suite Lago con vista al lago",
+    minutesAgo: 4,
+    mode: "bot",
+    unread: 1,
+    lines: [
+      ["guest", "Hola! Tienen lugar del 14 al 17 de enero para 2 adultos?"],
+      ["agent", "¡Hola Valentina! Sí, para esas fechas tengo la Doble Superior a USD 140 por noche y la Suite Lago a USD 220 por noche. ¿Te paso el total de alguna?"],
+      ["guest", "La suite! Tiene vista al lago?"],
+    ],
+  },
+  {
+    name: "Tomás Herrera",
+    phone: "+5493415507788",
+    minutesAgo: 38,
+    mode: "human",
+    unread: 0,
+    lines: [
+      ["guest", "Buenas, quiero cambiar la fecha de mi reserva, estaba para el 3 y necesito pasarla al 10"],
+      ["agent", "Hola Tomás. Los cambios de fecha los confirma recepción: ya les pasé tu pedido y te escriben por acá en un rato."],
+      ["staff", "Hola Tomás, soy Ana de recepción. Te lo paso al 10 sin problema, ¿mantenemos la misma habitación?"],
+      ["guest", "Sí, la misma. Gracias!"],
+    ],
+  },
+  {
+    name: "Emily Carter",
+    phone: "+14155550123",
+    interest: "Traslado desde el aeropuerto, llega el 2 de febrero a las 15",
+    minutesAgo: 180,
+    mode: "bot",
+    unread: 0,
+    lines: [
+      ["guest", "Hi! Do you have airport transfer from Bariloche airport?"],
+      ["agent", "Hi Emily! Yes, we can arrange a transfer from the airport for USD 35 each way. Would you like me to note it for your stay?"],
+      ["guest", "Yes please, arriving Feb 2 at 3pm"],
+      ["agent", "Done! I left it noted for reception, they'll confirm the transfer by WhatsApp."],
+    ],
+  },
+];
+
+async function seedChats(tx: Parameters<Parameters<Db["transaction"]>[0]>[0], hotelId: string) {
+  for (const chat of demoChats) {
+    const end = Date.now() - chat.minutesAgo * 60_000;
+    const contactId = (await upsertContact(tx, hotelId, { phone: chat.phone, name: chat.name, seenAt: new Date(end) }))!;
+    if (chat.interest) await recordContactInterest(tx, contactId, { interest: chat.interest });
+    const [conv] = await tx
+      .insert(conversations)
+      .values({ hotelId, contactId, mode: chat.mode, unread: chat.unread, lastMessageAt: new Date(end), lastPreview: chat.lines.at(-1)![1].slice(0, 140) })
+      .returning({ id: conversations.id });
+    let lastInbound: Date | null = null;
+    for (const [i, [who, text]] of chat.lines.entries()) {
+      const at = new Date(end - (chat.lines.length - 1 - i) * 90_000);
+      if (who === "guest") lastInbound = at;
+      await tx.insert(messages).values({
+        conversationId: conv!.id,
+        hotelId,
+        direction: who === "guest" ? "in" : "out",
+        author: who,
+        externalId: `demo.${conv!.id}.${i}`,
+        text,
+        status: who === "guest" ? "received" : "read",
+        sentAt: at,
+      });
+    }
+    await tx.update(conversations).set({ lastInboundAt: lastInbound }).where(eq(conversations.id, conv!.id));
+  }
+}
+
 async function main() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("Falta DATABASE_URL");
@@ -274,8 +351,10 @@ async function main() {
           );
           const language = pick(r, [["es", 85], ["en", 10], ["pt", 5]]);
           const script = scripts[reason][Math.floor(r() * scripts[reason].length)]!;
-          const guestName = names[Math.floor(r() * names.length)]!;
-          const phone = `+54 9 11 ${String(1000 + Math.floor(r() * 8999))}-${String(1000 + Math.floor(r() * 8999))}`;
+          // Cada nombre tiene su teléfono fijo, así el CRM muestra huéspedes que vuelven a llamar.
+          const guestIdx = Math.floor(r() * names.length * 6);
+          const guestName = names[guestIdx % names.length]!;
+          const phone = `+54 9 11 ${String(2000 + ((guestIdx * 173) % 7000))}-${String(3000 + ((guestIdx * 291) % 6000))}`;
           const durationSecs = 40 + Math.floor(r() * 300);
           const conversationId = `demo_${day.replaceAll("-", "")}_${i}`;
           const [call] = await tx
@@ -352,9 +431,11 @@ async function main() {
         }
         await recomputeDailyStats(tx, hotelId, day, TZ);
       }
+      await seedChats(tx, hotelId);
       return hotelId;
     });
-    log.info({ hotelId, conPassword: Boolean(password) }, "Demo de Casa del Lago creada");
+    const linked = await backfillContacts(db);
+    log.info({ hotelId, conPassword: Boolean(password), contactos: linked }, "Demo de Casa del Lago creada");
   } finally {
     await close();
   }

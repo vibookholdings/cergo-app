@@ -1,7 +1,7 @@
 "use client";
 
 import { bookingStatuses, bookingStatusLabels, type BookingListItem, type BookingStatus } from "@cergo/contracts";
-import { Mail, Phone, PhoneCall } from "lucide-react";
+import { BookUser, Mail, Phone, PhoneCall } from "lucide-react";
 import Link from "next/link";
 import { use, useEffect, useState, type FormEvent } from "react";
 import { BackLink } from "@/components/list";
@@ -86,6 +86,11 @@ export default function BookingDetailPage({ params }: { params: Promise<{ bookin
                   <a href={`mailto:${b.guestEmail}`} className="inline-flex items-center gap-1.5 font-semibold text-brand hover:underline">
                     <Mail className="size-4" aria-hidden /> {b.guestEmail}
                   </a>
+                )}
+                {b.contactId && hotel.can("contacts:view") && (
+                  <Link href={`${hotel.base}/contactos/${b.contactId}`} className="inline-flex items-center gap-1.5 font-semibold text-brand hover:underline">
+                    <BookUser className="size-4" aria-hidden /> Ver ficha del huésped
+                  </Link>
                 )}
                 {b.callId && hotel.can("calls:view") && (
                   <Link href={`${hotel.base}/llamadas/${b.callId}`} className="inline-flex items-center gap-1.5 font-semibold text-brand hover:underline">

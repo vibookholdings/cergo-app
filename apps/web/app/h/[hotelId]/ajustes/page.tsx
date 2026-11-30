@@ -3,6 +3,7 @@
 import type { HotelSettingsView } from "@cergo/contracts";
 import { useEffect, useState, type FormEvent } from "react";
 import { useHotel } from "@/components/shell";
+import { WhatsappConnectCard } from "@/components/whatsapp-connect";
 import { Alert, Button, Card, CardHeader, Field, Input, Loading, PageHeader, Select, Textarea, Toggle } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
@@ -78,7 +79,10 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Ajustes" description="Datos del hotel, a quién avisamos y cuánto tiempo guardamos las grabaciones." />
+      <PageHeader title="Ajustes" description="El WhatsApp del hotel, sus datos, a quién avisamos y cuánto tiempo guardamos las grabaciones." />
+      <div className="mb-6 xl:max-w-[calc(100%-364px)]">
+        <WhatsappConnectCard />
+      </div>
       {error && <Alert tone="error">{error.message}</Alert>}
       {!form && !error && <Loading />}
       {form && data && (

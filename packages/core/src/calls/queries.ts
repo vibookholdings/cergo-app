@@ -21,6 +21,7 @@ const toItem = (r: CallRow): CallListItem => ({
   afterHours: r.afterHours,
   isTest: r.isTest,
   status: r.status,
+  contactId: r.contactId,
 });
 
 /**
@@ -102,3 +103,5 @@ export async function getCallAudio(
   if (!row.audioKey) throw new AppError("not_found", "Esta llamada no tiene grabación");
   return { url: await deps.storage.signedUrl(row.audioKey, 300), key: row.audioKey };
 }
+
+export const toCallItem = toItem;
