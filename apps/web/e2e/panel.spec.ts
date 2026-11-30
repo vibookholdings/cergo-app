@@ -85,8 +85,12 @@ test.describe("recepción", () => {
     const base = await openHotel(page);
     await page.goto(`${base}/pendientes`);
     await page.getByRole("tab", { name: "Nuevos" }).click();
+    // Esperar a que cargue la pestaña: si no, se ve un instante la lista de "Abiertos".
+    await page.waitForResponse((r) => r.url().includes("/handoffs?status=new"));
     const first = page.locator("main ul li a").first();
-    if (!(await first.isVisible().catch(() => false))) test.skip(true, "No quedan pendientes nuevos en los datos de demo");
+    // Los datos de demo dependen de la hora: puede no quedar ningún pendiente nuevo.
+    await expect(first.or(page.getByText("No hay pendientes acá"))).toBeVisible();
+    if (!(await first.isVisible())) test.skip(true, "No quedan pendientes nuevos en los datos de demo");
     await first.click();
     await page.getByRole("button", { name: "Lo tomo yo" }).click();
     await expect(page.getByText("En curso").first()).toBeVisible();
