@@ -6,6 +6,8 @@ import {
   LocalStorage,
   MemoryMailer,
   MemoryWhatsappCloud,
+  ClaudeChatAgent,
+  ScriptedChatAgent,
   MemoryWhatsappSender,
   MetaWhatsappCloud,
   NoPmsAdapter,
@@ -45,6 +47,9 @@ export const envSchema = z.object({
   META_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
   META_EMBEDDED_SIGNUP_CONFIG_ID: z.string().optional(),
   META_GRAPH_VERSION: z.string().default("v23.0"),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  WHATSAPP_AGENT_MODEL: z.string().default("claude-opus-5-5"),
+  WHATSAPP_AGENT_EFFORT: z.enum(["low", "medium", "high"]).default("low"),
   S3_ENDPOINT: z.string().optional(),
   S3_REGION: z.string().default("auto"),
   S3_BUCKET: z.string().optional(),
@@ -122,6 +127,9 @@ export function createDepsFromEnv(
     whatsappCloud: config.whatsapp
       ? new MetaWhatsappCloud(config.whatsapp.appId, config.whatsapp.appSecret, config.whatsapp.graphVersion)
       : new MemoryWhatsappCloud(false),
+    chatAgent: env.ANTHROPIC_API_KEY
+      ? new ClaudeChatAgent(env.ANTHROPIC_API_KEY, env.WHATSAPP_AGENT_MODEL, env.WHATSAPP_AGENT_EFFORT)
+      : new ScriptedChatAgent(null),
     voice: env.ELEVENLABS_API_KEY ? new ElevenLabsClient(env.ELEVENLABS_API_KEY) : new DisabledVoiceAgentProvider(),
     storage,
     pms: new NoPmsAdapter(),
@@ -131,6 +139,7 @@ export function createDepsFromEnv(
     !env.ELEVENLABS_API_KEY && "ELEVENLABS_API_KEY",
     !env.RESEND_API_KEY && "RESEND_API_KEY (los mails solo van al log)",
     !config.whatsapp && "META_* (WhatsApp de los hoteles desactivado)",
+    !env.ANTHROPIC_API_KEY && "ANTHROPIC_API_KEY (el agente de WhatsApp no contesta)",
     storage.kind === "local" && "S3_* (las grabaciones van a disco local)",
   ].filter(Boolean);
   if (missing.length) log.warn({ missing }, "Integraciones sin configurar");

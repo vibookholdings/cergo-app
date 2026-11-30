@@ -79,6 +79,8 @@ export const agentConfigSchema = z.object({
   languages: z.array(languageSchema).min(1).max(3).default(["es"]),
   voiceId: z.string().trim().max(120).nullable().default(null),
   advanced: z.string().max(10_000).default(""),
+  /** Indicaciones que solo valen para el agente de WhatsApp (se suman a todo lo anterior). */
+  whatsappNotes: z.string().max(4000).default(""),
 });
 export type AgentConfig = z.infer<typeof agentConfigSchema>;
 export type AgentConfigInput = z.input<typeof agentConfigSchema>;

@@ -96,6 +96,7 @@ function pathLabel(path: (string | number)[]): string {
     maxGroupRooms: "Políticas",
     handoffRules: "Derivaciones",
     advanced: "Avanzado",
+    whatsappNotes: "Avanzado",
     voiceId: "Avanzado",
   };
   return labels[String(a)] ?? "Configuración";
@@ -513,6 +514,14 @@ export function AgentEditor({ state, failed, reload }: { state: AgentState; fail
             {tab === "avanzado" && (
               <Section title="Avanzado" description="Indicaciones extra para casos especiales. No pueden saltear las reglas base de CERGO: si se contradicen, valen las reglas base.">
                 <LongText label="Indicaciones adicionales" value={config.advanced} max={10000} rows={10} onChange={(v) => update("advanced", v)} />
+                <LongText
+                  label="Indicaciones solo para WhatsApp"
+                  value={config.whatsappNotes}
+                  max={4000}
+                  rows={6}
+                  onChange={(v) => update("whatsappNotes", v)}
+                  placeholder="Mandá el link de la web cuando pidan fotos. Si piden la ubicación, pasá el link de Google Maps."
+                />
                 <Field label="ID de voz de ElevenLabs" optional hint="Vacío: usa la voz que eligió CERGO para tu hotel.">
                   {(id) => <Input id={id} value={config.voiceId ?? ""} maxLength={120} onChange={(e) => update("voiceId", e.target.value.trim() ? e.target.value.trim() : null)} />}
                 </Field>

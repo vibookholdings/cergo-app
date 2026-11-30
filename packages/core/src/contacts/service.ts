@@ -50,6 +50,36 @@ export function phoneKey(phone: string): string {
 // ---------------------------------------------------------------------------
 
 /**
+ * Completa nombre y mail de una ficha que ya existe, sin pisar lo que estaba cargado.
+ * Devuelve el mismo id para poder usarlo en línea.
+ */
+export async function fillContact(tx: DbOrTx, contactId: string, input: { name?: string | null; email?: string | null }): Promise<string> {
+  const name = input.name?.trim() || null;
+  const email = input.email?.trim().toLowerCase() || null;
+  if (name || email) {
+    await tx
+      .update(contacts)
+      .set({
+        name: sql`coalesce(${contacts.name}, ${name})`,
+        email: sql`coalesce(${contacts.email}, ${email})`,
+      })
+      .where(eq(contacts.id, contactId));
+  }
+  return contactId;
+}
+
+/** Lo que el huésped busca, anotado por el agente de WhatsApp. Lo más nuevo reemplaza a lo anterior. */
+export async function recordContactInterest(
+  tx: DbOrTx,
+  contactId: string,
+  input: { name?: string | null; email?: string | null; interest?: string | null },
+): Promise<void> {
+  await fillContact(tx, contactId, input);
+  const interest = input.interest?.trim();
+  if (interest) await tx.update(contacts).set({ interest: interest.slice(0, 1000), interestAt: new Date() }).where(eq(contacts.id, contactId));
+}
+
+/**
  * Busca o crea la ficha del huésped por su teléfono y devuelve su id (null si no hay teléfono
  * válido). Nunca pisa un nombre o mail que ya estaba cargado: el hotel puede haberlo corregido.
  */
@@ -135,6 +165,8 @@ const toItem = (r: ContactRow, n: Counts | undefined): ContactListItem => ({
   name: r.name,
   phone: r.phone,
   email: r.email,
+  interest: r.interest,
+  interestAt: r.interestAt?.toISOString() ?? null,
   firstSeenAt: r.firstSeenAt.toISOString(),
   lastSeenAt: r.lastSeenAt.toISOString(),
   calls: n?.calls ?? 0,

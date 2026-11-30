@@ -1,7 +1,7 @@
 import type { AgentConfig, BookingListItem, BookingStatus, Paginated, Room } from "@cergo/contracts";
 import { and, bookings, desc, eq, gte, inArray, lt, lte, or, organizations, type DbOrTx, type Tx } from "@cergo/db";
 import { audit } from "../audit";
-import { upsertContact } from "../contacts/service";
+import { fillContact, upsertContact } from "../contacts/service";
 import { AppError } from "../errors";
 import { addDays, daysBetween, localDay } from "../hours";
 import { decodeCursor, encodeCursor } from "../pagination";
@@ -102,10 +102,11 @@ async function hotelTimezone(tx: DbOrTx, hotelId: string): Promise<string> {
 export async function createQuoteRecord(
   tx: Tx,
   hotelId: string,
-  input: { conversationId?: string; checkIn: string; checkOut: string; nights: number; adults: number; children: number; roomType: string | null; totalUsd: number | null },
+  input: { conversationId?: string; contactId?: string | null; checkIn: string; checkOut: string; nights: number; adults: number; children: number; roomType: string | null; totalUsd: number | null },
 ): Promise<void> {
   await tx.insert(bookings).values({
     hotelId,
+    contactId: input.contactId ?? null,
     kind: "quote",
     status: "quoted",
     conversationId: input.conversationId ?? null,
@@ -126,6 +127,8 @@ export async function createBookingFromAgent(
   hotelId: string,
   input: {
     conversationId?: string;
+    /** Si ya se sabe de quién es (chat de WhatsApp), se usa esa ficha. */
+    contactId?: string | null;
     guestName: string;
     guestPhone: string;
     guestEmail?: string;
@@ -139,7 +142,9 @@ export async function createBookingFromAgent(
     notes?: string;
   },
 ): Promise<{ id: string }> {
-  const contactId = await upsertContact(tx, hotelId, { phone: input.guestPhone, name: input.guestName, email: input.guestEmail });
+  const contactId = input.contactId
+    ? await fillContact(tx, input.contactId, { name: input.guestName, email: input.guestEmail })
+    : await upsertContact(tx, hotelId, { phone: input.guestPhone, name: input.guestName, email: input.guestEmail });
   const [row] = await tx
     .insert(bookings)
     .values({

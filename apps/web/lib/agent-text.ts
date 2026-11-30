@@ -46,5 +46,6 @@ export function configToText(c: AgentConfig): string {
   );
   block("Cuándo derivar", text(c.handoffRules));
   block("Avanzado", [...text(c.advanced), ...(c.voiceId ? [`Voz: ${c.voiceId}`] : [])]);
+  block("Solo para WhatsApp", text(c.whatsappNotes));
   return out.join("\n");
 }

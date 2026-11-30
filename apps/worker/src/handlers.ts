@@ -1,5 +1,6 @@
 import {
   fetchCallAudio,
+  markAgentReplyFailed,
   markMessageFailed,
   localDay,
   markPublishFailed,
@@ -9,6 +10,7 @@ import {
   processWebhookEvent,
   processWhatsappEvent,
   recomputeDailyStats,
+  runWhatsappAgentReply,
   runDailyMaintenance,
   sendQueuedMessage,
   type ClaimedJob,
@@ -45,6 +47,9 @@ export const handlers: Record<QueueName, Handler> = {
     await processWhatsappEvent(deps, str(job, "eventId"));
   },
   "whatsapp.send": (deps, job) => sendQueuedMessage(deps, str(job, "messageId")),
+  "whatsapp.agent_reply": async (deps, job) => {
+    await runWhatsappAgentReply(deps, str(job, "messageId"));
+  },
 };
 
 /** Qué hacer cuando un trabajo agota sus reintentos. */
@@ -54,6 +59,9 @@ export async function onDead(deps: Deps, job: ClaimedJob, error: string): Promis
   }
   if (job.queue === "whatsapp.send" && typeof job.payload.messageId === "string") {
     await markMessageFailed(deps, job.payload.messageId, error);
+  }
+  if (job.queue === "whatsapp.agent_reply" && typeof job.payload.messageId === "string") {
+    await markAgentReplyFailed(deps, job.payload.messageId, error);
   }
   deps.log.error({ jobId: job.id, queue: job.queue, hotelId: job.hotelId, error }, "Trabajo descartado tras agotar reintentos");
 }

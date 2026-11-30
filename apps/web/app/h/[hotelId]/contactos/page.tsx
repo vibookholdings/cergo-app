@@ -54,6 +54,7 @@ export default function ContactsPage() {
                       <p className="text-[0.88rem] text-muted truncate">
                         {[c.name ? c.phone : null, c.email].filter(Boolean).join(" · ") || "Sin otros datos"}
                       </p>
+                      {c.interest && <p className="text-[0.88rem] truncate mt-0.5">Busca: {c.interest}</p>}
                       <p className="text-[0.8rem] text-soft mt-0.5">
                         Último contacto {formatRelative(c.lastSeenAt)} · {plural(c.calls, "llamada", "llamadas")}
                       </p>

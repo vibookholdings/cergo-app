@@ -14,7 +14,7 @@ import {
   type Tx,
 } from "@cergo/db";
 import { alias } from "@cergo/db";
-import { upsertContact } from "../contacts/service";
+import { fillContact, upsertContact } from "../contacts/service";
 import { audit } from "../audit";
 import { AppError } from "../errors";
 import { enqueue } from "../queue/queue";
@@ -188,6 +188,7 @@ export async function createHandoffFromAgent(
   hotelId: string,
   input: {
     conversationId?: string;
+    contactId?: string | null;
     guestName?: string;
     guestPhone?: string;
     reason: string;
@@ -195,7 +196,9 @@ export async function createHandoffFromAgent(
     urgency: HandoffUrgency;
   },
 ): Promise<{ id: string }> {
-  const contactId = await upsertContact(tx, hotelId, { phone: input.guestPhone, name: input.guestName });
+  const contactId = input.contactId
+    ? await fillContact(tx, input.contactId, { name: input.guestName })
+    : await upsertContact(tx, hotelId, { phone: input.guestPhone, name: input.guestName });
   const [row] = await tx
     .insert(handoffs)
     .values({

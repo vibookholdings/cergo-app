@@ -282,6 +282,9 @@ export type ContactListItem = {
   name: string | null;
   phone: string | null;
   email: string | null;
+  /** Qué busca según su última consulta por WhatsApp (lo anota el agente). */
+  interest: string | null;
+  interestAt: string | null;
   firstSeenAt: string;
   lastSeenAt: string;
   calls: number;

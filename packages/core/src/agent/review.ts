@@ -58,6 +58,7 @@ function hotelTexts(config: AgentConfig): { section: string; text: string }[] {
     { section: "Cuándo derivar", text: config.handoffRules },
     { section: "Políticas", text: config.policies },
     { section: "Modo avanzado", text: config.advanced },
+    { section: "Indicaciones para WhatsApp", text: config.whatsappNotes },
     ...config.faq.map((f, i) => ({ section: `Pregunta frecuente ${i + 1}`, text: `${f.question} ${f.answer}` })),
     ...config.rooms.map((r) => ({ section: `Habitación ${r.name}`, text: r.description })),
   ];

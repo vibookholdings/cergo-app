@@ -5,3 +5,4 @@ export * from "./whatsapp";
 export * from "./storage";
 export * from "./pms";
 export * from "./whatsapp-cloud";
+export * from "./chat-agent";

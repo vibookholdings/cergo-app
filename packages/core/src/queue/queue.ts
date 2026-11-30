@@ -10,6 +10,7 @@ export const queues = [
   "maintenance.daily",
   "whatsapp.process",
   "whatsapp.send",
+  "whatsapp.agent_reply",
 ] as const;
 export type QueueName = (typeof queues)[number];
 

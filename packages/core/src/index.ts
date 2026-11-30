@@ -24,6 +24,7 @@ export * from "./handoffs/service";
 export * from "./bookings/service";
 export * from "./contacts/service";
 export * from "./whatsapp/service";
+export * from "./whatsapp/agent";
 export * from "./tools/service";
 export * from "./notifications/templates";
 export * from "./notifications/service";

@@ -1,5 +1,6 @@
 import type { Db } from "@cergo/db";
 import type {
+  ChatAgentLlm,
   Mailer,
   ObjectStorage,
   PmsAdapter,
@@ -45,6 +46,8 @@ export type Deps = {
   whatsapp: WhatsappSender;
   /** WhatsApp Cloud API de Meta: el número de cada hotel. */
   whatsappCloud: WhatsappCloudApi;
+  /** Modelo que contesta el WhatsApp de los hoteles (Claude). Sin configurar, el agente no responde. */
+  chatAgent: ChatAgentLlm;
   voice: VoiceAgentProvider;
   storage: ObjectStorage;
   pms: PmsAdapter;

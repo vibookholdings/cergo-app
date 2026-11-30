@@ -42,6 +42,9 @@ export const HUMAN_TAKEOVER_MS = 2 * 60 * 60 * 1000;
 /** Ventana de Meta para escribir texto libre después del último mensaje del huésped. */
 export const SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+/** Espera antes de que conteste el agente: junta los mensajes que el huésped manda de a varios. */
+export const AGENT_REPLY_DELAY_MS = 4000;
+
 const preview = (text: string | null, type: string) => (text ? text.slice(0, 140) : (typeLabels[type] ?? "Mensaje"));
 const tsDate = (unixSecs: string) => {
   const n = Number(unixSecs);
@@ -183,6 +186,15 @@ async function ingestMessage(
           status: "open",
         })
         .where(eq(conversations.id, conv.id));
+      // El agente decide en el worker si contesta (modo, pausa, configuración).
+      await enqueue(tx, {
+        queue: "whatsapp.agent_reply",
+        hotelId: account.hotelId,
+        payload: { messageId: msg.id },
+        runAt: new Date(Date.now() + AGENT_REPLY_DELAY_MS),
+        dedupeKey: `whatsapp.agent_reply:${msg.id}`,
+        maxAttempts: 3,
+      });
     } else {
       // Alguien del hotel contestó desde el celular: el agente se corre por un rato.
       const recent = Date.now() - sentAt.getTime() < 15 * 60 * 1000;

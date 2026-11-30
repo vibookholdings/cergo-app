@@ -8,7 +8,7 @@ import { BackLink } from "@/components/list";
 import { useHotel } from "@/components/shell";
 import { Alert, Button, Card, CardHeader, Field, Input, KeyValue, Loading, PageHeader, Pill, Textarea } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
-import { formatDateTime, formatDay, formatDuration, formatUsd } from "@/lib/format";
+import { formatDateTime, formatDay, formatDuration, formatRelative, formatUsd } from "@/lib/format";
 import { bookingTone, handoffTone, outcomeTone } from "@/lib/labels";
 import { useApi } from "@/lib/use-api";
 
@@ -100,6 +100,12 @@ export default function ContactDetailPage({ params }: { params: Promise<{ contac
                     </a>
                   )}
                 </div>
+                {c.interest && (
+                  <div className="mx-5 mb-5 rounded-lg bg-surface-soft border border-line px-4 py-3">
+                    <p className="text-[0.8rem] font-semibold text-muted">Qué busca{c.interestAt ? ` · ${formatRelative(c.interestAt)}` : ""}</p>
+                    <p className="text-[0.92rem] mt-0.5">{c.interest}</p>
+                  </div>
+                )}
               </Card>
               <Card>
                 <CardHeader title="Ficha" description="Lo que cargues acá no lo pisa el agente." />

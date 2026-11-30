@@ -314,6 +314,9 @@ export const contacts = pgTable(
     name: text("name"),
     email: text("email"),
     notes: text("notes"),
+    /** Qué busca el huésped según su última consulta (lo anota el agente de WhatsApp). */
+    interest: text("interest"),
+    interestAt: timestamp("interest_at", { withTimezone: true }),
     firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: createdAt(),

@@ -28,6 +28,8 @@ export type ToolContext = {
   timezone: string;
   agentId: string;
   config: AgentConfig | null;
+  /** Chat de WhatsApp: lo que se cargue queda en la ficha de este huésped. */
+  contactId?: string;
 };
 
 export type ToolResponse = { ok: boolean; message: string; [key: string]: unknown };
@@ -130,6 +132,7 @@ export async function quoteTool(deps: Deps, ctx: ToolContext, input: QuoteToolIn
     await withTenant(deps.db, ctx.hotelId, (tx) =>
       createQuoteRecord(tx, ctx.hotelId, {
         conversationId: input.conversation_id,
+        contactId: ctx.contactId,
         checkIn: input.check_in,
         checkOut: input.check_out,
         nights: result.nights,
@@ -188,6 +191,7 @@ export async function bookingTool(deps: Deps, ctx: ToolContext, input: BookingTo
   const booking = await withTenant(deps.db, ctx.hotelId, (tx) =>
     createBookingFromAgent(tx, ctx.hotelId, {
       conversationId: input.conversation_id,
+      contactId: ctx.contactId,
       guestName: input.guest_name,
       guestPhone: input.guest_phone,
       guestEmail: input.guest_email,
@@ -216,6 +220,7 @@ export async function handoffTool(deps: Deps, ctx: ToolContext, input: HandoffTo
   const handoff = await withTenant(deps.db, ctx.hotelId, (tx) =>
     createHandoffFromAgent(tx, ctx.hotelId, {
       conversationId: input.conversation_id,
+      contactId: ctx.contactId,
       guestName: input.guest_name,
       guestPhone: input.guest_phone,
       reason: input.reason,

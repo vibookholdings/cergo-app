@@ -8,6 +8,7 @@
  */
 import {
   backfillContacts,
+  recordContactInterest,
   upsertContact,
   addDays,
   casaDelLagoConfig,
@@ -184,10 +185,11 @@ async function ensureUser(db: Db, email: string, name: string, password: string 
 }
 
 /** Chats de WhatsApp de demostración (sin Meta): para ver la bandeja en staging. */
-const demoChats: { name: string; phone: string; minutesAgo: number; mode: "bot" | "human"; unread: number; lines: [("guest" | "agent" | "staff"), string][] }[] = [
+const demoChats: { name: string; phone: string; interest?: string; minutesAgo: number; mode: "bot" | "human"; unread: number; lines: [("guest" | "agent" | "staff"), string][] }[] = [
   {
     name: "Valentina Ruiz",
     phone: "+5491155501234",
+    interest: "2 adultos del 14 al 17 de enero, le interesa la Suite Lago con vista al lago",
     minutesAgo: 4,
     mode: "bot",
     unread: 1,
@@ -213,6 +215,7 @@ const demoChats: { name: string; phone: string; minutesAgo: number; mode: "bot" 
   {
     name: "Emily Carter",
     phone: "+14155550123",
+    interest: "Traslado desde el aeropuerto, llega el 2 de febrero a las 15",
     minutesAgo: 180,
     mode: "bot",
     unread: 0,
@@ -229,6 +232,7 @@ async function seedChats(tx: Parameters<Parameters<Db["transaction"]>[0]>[0], ho
   for (const chat of demoChats) {
     const end = Date.now() - chat.minutesAgo * 60_000;
     const contactId = (await upsertContact(tx, hotelId, { phone: chat.phone, name: chat.name, seenAt: new Date(end) }))!;
+    if (chat.interest) await recordContactInterest(tx, contactId, { interest: chat.interest });
     const [conv] = await tx
       .insert(conversations)
       .values({ hotelId, contactId, mode: chat.mode, unread: chat.unread, lastMessageAt: new Date(end), lastPreview: chat.lines.at(-1)![1].slice(0, 140) })
